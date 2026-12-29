@@ -69,7 +69,7 @@ namespace XivMediaPlayer.Windows {
     public Configuration Config { get; set; }
 
     public DepthPreviewWindow(ITextureProvider textureProvider, IPluginLog pluginLog)
-      : base("Depth Buffer Preview", ImGuiWindowFlags.None, false) {
+      : base("同看 · 深度预览###XivCircleDepthPreviewWindow", ImGuiWindowFlags.None, false) {
       _textureProvider = textureProvider;
       _pluginLog = pluginLog;
       Size = new Vector2(640, 400);
@@ -79,7 +79,7 @@ namespace XivMediaPlayer.Windows {
     public override unsafe void Draw() {
       if (_disposed) return;
 
-      WindowName = L("Depth Buffer Preview");
+      WindowName = L("同看 · 深度预览###XivCircleDepthPreviewWindow");
       string[] previewModes = Array.ConvertAll(PreviewModeKeys, L);
       ImGui.Combo(L("Preview Mode"), ref _selectedPreviewMode, previewModes, previewModes.Length);
       ImGui.SameLine();

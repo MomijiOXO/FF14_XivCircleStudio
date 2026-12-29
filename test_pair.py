@@ -3,8 +3,8 @@ from pathlib import Path
 import importlib.util, os, subprocess as sp, threading, http.server, tempfile, uuid, time, mmap, json, urllib.request
 root=Path(__file__).resolve().parent
 p=Path(os.environ["APPDATA"])/"XIVLauncherCN"
-old=p/"installedPlugins/XivMediaPlayer/0.1.7.6"
-lib=Path(os.getenv("CIRCLE_TEST_VLC",str(p/"pluginConfigs/XivMediaPlayer/Dependencies/libvlc/win-x64")))
+old=p/"installedPlugins/XivCircleStudio/0.3.2.0"
+lib=Path(os.getenv("CIRCLE_TEST_VLC",str(p/"pluginConfigs/XivCircleStudio/Dependencies/libvlc/win-x64")))
 spec=importlib.util.spec_from_file_location("circle",root/"server/circle.py")
 c=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(c)
@@ -17,7 +17,7 @@ with tempfile.TemporaryDirectory() as d:
  video=http.server.ThreadingHTTPServer(('127.0.0.1',0),lambda *a:Handler(*a,directory=d))
  threading.Thread(target=video.serve_forever,daemon=True).start()
  url="http://127.0.0.1:%d/test.mp4"%video.server_port
- api="http://127.0.0.1:%d/api/rooms/zone_lab/circle"%srv.server_port
+ api="http://127.0.0.1:%d/api/rooms/zone_xcs1_lab/circle"%srv.server_port
  class Client:
     def __init__(self):
         self.id=uuid.uuid4().hex
@@ -61,6 +61,11 @@ with tempfile.TemporaryDirectory() as d:
     time.sleep(4.5)
     print("Playback positions (ms)",a.pos,b.pos)
     assert min(a.pos,b.pos)>1000 and abs(a.pos-b.pos)<700
+    samples=[x.map[64::256] for x in (a,b)]
+    time.sleep(.5)
+    for x,before in zip((a,b),samples):
+        assert len(set(before))>10 and before!=x.map[64::256], "missing or frozen pixels"
+    print("PASS both workers produced changing video pixels")
     a.poll("pause");b.poll();time.sleep(.6)
     assert a.state==b.state==4
     print("PASS first frame hold, shared countdown, video playback, group pause")

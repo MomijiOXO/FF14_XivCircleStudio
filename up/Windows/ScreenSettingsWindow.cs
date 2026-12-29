@@ -54,7 +54,7 @@ namespace XivMediaPlayer.Windows {
         WorldVideoRenderer renderer,
         Action onSave,
         Action onPlaceAtCamera) :
-      base("Screen Placement###ScreenPlacement",
+      base("同看 · 屏幕设置###XivCircleScreenSettingsWindow",
         ImGuiWindowFlags.NoCollapse,
         false) {
       _plugin = plugin;
@@ -134,7 +134,7 @@ namespace XivMediaPlayer.Windows {
 
     public override void Draw() {
       _ = _plugin.TranslationRevision;
-      WindowName = Localize("Screen Placement");
+      WindowName = Localize("同看 · 屏幕设置###XivCircleScreenSettingsWindow");
       string locKey = _plugin.LocationKey;
       bool isOutdoors = !string.IsNullOrEmpty(locKey) && locKey.StartsWith("zone_");
       bool isIsland = !string.IsNullOrEmpty(locKey) && locKey.StartsWith("island_");
@@ -622,7 +622,7 @@ namespace XivMediaPlayer.Windows {
       ImGui.TextColored(new Vector4(0.7f, 0.9f, 1f, 1f), Localize("Visual Effects (Experimental)"));
       ImGui.TextWrapped(editingBanner
         ? Localize("Shader post-effects on the banner media.")
-        : Localize("Shader post-effects on the TV/banner media. Audio modes react to desktop playback (Settings → Audio) or spatial audio when that option is off."));
+        : Localize("为屏幕添加画面效果。音频效果默认跟随桌面声音，关闭桌面音频后使用空间音效。"));
 
       string[] visualEffects = new string[] {
         Localize("None"),

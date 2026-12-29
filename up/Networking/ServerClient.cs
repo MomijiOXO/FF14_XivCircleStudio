@@ -193,14 +193,14 @@ namespace XivMediaPlayer.Networking
                 if (response.IsSuccessStatusCode)
                 {
                     var tvs = await response.Content.ReadFromJsonAsync<List<TvPlacement>>();
-                    return tvs ?? new List<TvPlacement>();
+                    return tvs;
                 }
             }
             catch (Exception ex)
             {
                 _log.Error(ex, "Failed to get TVs in batch");
             }
-            return new List<TvPlacement>();
+            return null;
         }
 
         public async Task<List<RoomMediaStateSync>> GetMediaStatesBatchAsync(List<string> locationKeys)

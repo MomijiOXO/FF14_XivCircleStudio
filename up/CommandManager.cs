@@ -10,7 +10,8 @@ namespace XivMediaPlayer
         private readonly IPluginLog _pluginLog;
         private readonly DependencyUpdateManager _depUpdateManager;
         private readonly ICommandManager _commandManager;
-        private readonly string _commandName = "/xmpupdate";
+        private readonly bool _registered;
+        private readonly string _commandName = "/circleupdate";
 
         public CommandManager(ICommandManager commandManager, IPluginLog pluginLog, 
             DependencyUpdateManager depUpdateManager)
@@ -20,9 +21,9 @@ namespace XivMediaPlayer
             _commandManager = commandManager;
 
             // Register the update command
-            _commandManager.AddHandler(_commandName, new CommandInfo(OnCommand)
+            _registered = _commandManager.AddHandler(_commandName, new CommandInfo(OnCommand)
             {
-                HelpMessage = "Manually check and update dependencies for XivMediaPlayer"
+                HelpMessage = "检查同看播放器依赖更新"
             });
         }
 
@@ -54,7 +55,7 @@ namespace XivMediaPlayer
         {
             try
             {
-                _commandManager.RemoveHandler(_commandName);
+                if (_registered) _commandManager.RemoveHandler(_commandName);
             }
             catch (Exception ex)
             {

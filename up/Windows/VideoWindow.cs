@@ -42,7 +42,7 @@ namespace XivMediaPlayer.Windows {
     private float _seekDragProgress;
 
     public VideoWindow(Plugin plugin, IDalamudPluginInterface pluginInterface, ITextureProvider textureProvider, IPluginLog pluginLog) :
-      base("Media Player", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoBringToFrontOnFocus | ImGuiWindowFlags.NoFocusOnAppearing, false) {
+      base("同看 · 视频浮窗###XivCircleVideoWindow", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoBringToFrontOnFocus | ImGuiWindowFlags.NoFocusOnAppearing, false) {
       windowSize = Size = new Vector2(640, 360 + 60);
       this.SizeCondition = ImGuiCond.FirstUseEver;
       this.SizeConstraints = new WindowSizeConstraints() { MinimumSize = new Vector2(360, 260), MaximumSize = new Vector2(3840, 2160) };
@@ -154,7 +154,7 @@ namespace XivMediaPlayer.Windows {
     }
 
     public override void Draw() {
-      WindowName = L("Media Player");
+      WindowName = L("同看 · 视频浮窗###XivCircleVideoWindow");
       _ = _plugin.TranslationRevision;
       bool betweenAreas = false;
       unsafe {

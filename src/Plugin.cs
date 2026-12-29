@@ -22,7 +22,7 @@ using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Bindings.ImGui;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using MediaPlayerCore.Compositing;
-[assembly:System.Reflection.AssemblyVersion("0.3.2.0")]
+[assembly:System.Reflection.AssemblyVersion("0.3.3.0")]
 namespace XivCircle;
 [Serializable] public class Settings:IPluginConfiguration {
  public int Version{get;set;}=1;
@@ -48,12 +48,8 @@ sealed class Video:IDisposable {
  public bool Playing;
  public Video(string path,string dependencies,string url,int vol){
     var helper=Path.Combine(path,"worker","CirclePlayer.dll");
-    var old=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),"XIVLauncherCN");
     var lib=Path.Combine(dependencies,"libvlc","win-x64");
-    if(!File.Exists(Path.Combine(lib,"libvlc.dll")))lib=Path.Combine(old,"pluginConfigs","XivMediaPlayer","Dependencies","libvlc","win-x64");
     var yt=Path.Combine(path,"yt-dlp.exe");
-    var orig=Path.Combine(old,"installedPlugins","XivMediaPlayer");
-    if(!File.Exists(yt)&&Directory.Exists(orig))yt=Directory.EnumerateFiles(orig,"yt-dlp.exe",SearchOption.AllDirectories).OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
     if(!File.Exists(Path.Combine(lib,"libvlc.dll"))||!File.Exists(helper))throw new Exception("缺少播放器，请检查依赖");
     var id="circle"+Guid.NewGuid().ToString("N");
     var pi=new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"dotnet","dotnet.exe")){
@@ -93,6 +89,8 @@ sealed class Video:IDisposable {
 public class Controller:IDisposable {
  readonly IDalamudPluginInterface pi; readonly ICommandManager commands; readonly IClientState client;
  readonly IObjectTable objects; readonly IGameGui gui; readonly ITextureProvider textures;
+ readonly bool ownsCommand;
+ internal bool SimpleDisplay;
  readonly Settings cfg; readonly XivMediaPlayer.Plugin host;
  readonly HttpClient http=new(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false}){Timeout=TimeSpan.FromSeconds(5),MaxResponseContentBufferSize=1024*1024};
  readonly string peer=Guid.NewGuid().ToString("N");
@@ -111,7 +109,12 @@ public class Controller:IDisposable {
  public Controller(IDalamudPluginInterface pi,ICommandManager commands,IClientState client,IObjectTable objects,IGameGui gui,ITextureProvider textures,XivMediaPlayer.Plugin parent){
     this.pi=pi;this.commands=commands;this.client=client;this.objects=objects;this.gui=gui;this.textures=textures;
     host=parent;cfg=host.Config.Circle??=new Settings();address=cfg.Server??"";volume=cfg.Volume;
-    commands.AddHandler("/circle",new CommandInfo((_,_)=>open=!open){HelpMessage="打开或隐藏同看控制台"});
+    ownsCommand=commands.AddHandler("/circle",new CommandInfo((_,args)=>{
+        var action=args.Trim();
+        if(action.Length==0)open=!open;
+        else if(action.Equals("settings",StringComparison.OrdinalIgnoreCase))host.ToggleConfigUi();
+        else host.StudioMenu(action);
+    }){HelpMessage="打开或隐藏同看控制台"});
     pi.UiBuilder.Draw+=Draw;pi.UiBuilder.OpenMainUi+=Show;
  }
  internal bool Connected=>root!="";
@@ -136,15 +139,6 @@ public class Controller:IDisposable {
  internal void Mute(){if(volume>0){oldVolume=volume;SetVolume(0);}else SetVolume(oldVolume);}
  internal void SetVolume(int value){cfg.Volume=volume=Math.Clamp(value,0,100);video?.Send("v "+volume);}
  internal void Show()=>open=true;
- unsafe string Location(){
-    var pl=objects.LocalPlayer;
-    if(pl==null||client.TerritoryType==0)return "";
-    var h=HousingManager.Instance();int ward=h==null?-1:h->GetCurrentWard();int plot=h==null?-1:h->GetCurrentPlot();
-    var world=pl.CurrentWorld.RowId;var area=client.TerritoryType;var p=pl.Position;
-    if(h!=null&&h->IsInside())return $"house_{world}_{area}_{ward}_{plot}_{h->GetCurrentRoom()}_{h->GetCurrentIndoorHouseId().Id}";
-    var prefix=$"zone_{world}_{ward}_{area}_";
-    return plot>=0&&ward>=0?prefix+"plot_"+plot:prefix+$"grid_{Math.Floor(p.X/60)}_{Math.Floor(p.Z/60)}";
- }
  void Reset(){
     video?.Dispose();video=null;frame?.Dispose();frame=null;loadError="";reported=false;manual=false;lastSeek=Now;
  }
@@ -227,7 +221,7 @@ public class Controller:IDisposable {
     else draw.AddQuadFilled(A,B,C,D,0xff241c18);
  }
  void Draw(){
-    try{Tick();if(state!=null&&!host.NativeScene)foreach(var tv in state.Screens)Render(tv);}catch(Exception ex){error=ex.Message;}
+    try{Tick();if(state!=null&&(!host.NativeScene||SimpleDisplay))foreach(var tv in state.Screens)Render(tv);}catch(Exception ex){error=ex.Message;}
     if(!open)return;
     ImGui.SetNextWindowSize(new Vector2(530,650),ImGuiCond.FirstUseEver);
     bool visible=ImGui.Begin("XivCircle Studio  ·  同看###circle",ref open);
@@ -301,6 +295,7 @@ public class Controller:IDisposable {
     }
     if(ImGui.SliderInt("本机音量",ref volume,0,100))video?.Send("v "+volume);
     if(ImGui.IsItemDeactivatedAfterEdit()){cfg.Volume=volume;host.Config.Save();}
+    if(Connected && host.NativeScene) ImGui.Checkbox("简易显示（世界屏幕画面异常时使用）",ref SimpleDisplay);
     ImGui.Checkbox("控制台预览",ref preview);
     ImGui.SameLine();
     if(ImGui.Checkbox("自动校准进度",ref cfg.CorrectDrift))host.Config.Save();
@@ -343,7 +338,7 @@ public class Controller:IDisposable {
  void Add(){input=input.Trim();if(!Link(input)){status="请使用网页视频或直链";return;}Enqueue("add",input);input="";status="已提交";}
  void SaveScreen()=>Enqueue("save","",0,new Screen(editId,pos.X,pos.Y,pos.Z,width,width*9/16,rot.X,rot.Y,rot.Z));
  public void Dispose(){
-    pi.UiBuilder.Draw-=Draw;pi.UiBuilder.OpenMainUi-=Show;commands.RemoveHandler("/circle");
+    pi.UiBuilder.Draw-=Draw;pi.UiBuilder.OpenMainUi-=Show;if(ownsCommand)commands.RemoveHandler("/circle");
     Change("");http.Dispose();
  }
 }

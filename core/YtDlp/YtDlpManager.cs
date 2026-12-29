@@ -72,9 +72,6 @@ namespace MediaPlayerCore.YtDlp
         private string? _cookiesPath;
         private int _preferredMaxHeight;
         private readonly object _lock = new object();
-        private TcpListener? _cookieListener;
-        private Thread? _cookieListenerThread;
-        private bool _isListeningForCookies;
 
         public bool EnableSabrProxy { get; set; } = true;
         private HttpListener? _sabrProxyListener;
@@ -129,7 +126,7 @@ namespace MediaPlayerCore.YtDlp
         public static bool IsSabrLocalFile(string? path)
         {
             return !string.IsNullOrEmpty(path)
-                && path.Contains("xivmp-sabr-", StringComparison.OrdinalIgnoreCase)
+                && path.Contains("xivcircle-sabr-", StringComparison.OrdinalIgnoreCase)
                 && path.EndsWith(".mkv", StringComparison.OrdinalIgnoreCase);
         }
 
@@ -398,7 +395,7 @@ namespace MediaPlayerCore.YtDlp
                     _sabrSessions.Values.Select(s => s.TempDir),
                     StringComparer.OrdinalIgnoreCase);
 
-                foreach (string dir in Directory.EnumerateDirectories(Path.GetTempPath(), "xivmp-sabr-*"))
+                foreach (string dir in Directory.EnumerateDirectories(Path.GetTempPath(), "xivcircle-sabr-*"))
                 {
                     if (activeDirs.Contains(dir))
                     {
@@ -449,107 +446,15 @@ namespace MediaPlayerCore.YtDlp
             _ytDlpPath = Path.Combine(pluginDir, "yt-dlp.exe");
             _preferredMaxHeight = preferredMaxHeight;
             _cookiesPath = FindCookiesFile();
-            StartCookieListener();
+
             Task.Run(CleanupOrphanedSabrTempDirs);
-        }
-
-        private void StartCookieListener()
-        {
-            try
-            {
-                _cookieListener = new TcpListener(IPAddress.Loopback, 9696);
-                _cookieListener.Start();
-
-                _isListeningForCookies = true;
-                _cookieListenerThread = new Thread(CookieListenerLoop)
-                {
-                    IsBackground = true,
-                    Name = "VRCVideoCacherCookieListener"
-                };
-                _cookieListenerThread.Start();
-            }
-            catch (Exception ex)
-            {
-                OnError?.Invoke(this, new Exception("Failed to start VRCVideoCacher cookie listener. Port 9696 might be in use.", ex));
-            }
-        }
-
-        private void CookieListenerLoop()
-        {
-            while (_isListeningForCookies && _cookieListener != null)
-            {
-                try
-                {
-                    using var client = _cookieListener.AcceptTcpClient();
-                    using var stream = client.GetStream();
-                    using var reader = new StreamReader(stream, Encoding.UTF8);
-
-                    string? line;
-                    int contentLength = 0;
-                    bool isPost = false;
-
-                    // Read HTTP headers
-                    while (!string.IsNullOrEmpty(line = reader.ReadLine()))
-                    {
-                        if (line.StartsWith("POST")) isPost = true;
-                        if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
-                        {
-                            if (int.TryParse(line.Substring(15).Trim(), out int len))
-                            {
-                                contentLength = len;
-                            }
-                        }
-                    }
-
-                    if (isPost && contentLength > 0)
-                    {
-                        char[] bodyChars = new char[contentLength];
-                        int read = reader.ReadBlock(bodyChars, 0, contentLength);
-                        string body = new string(bodyChars, 0, read);
-
-                        if (!string.IsNullOrEmpty(body) && body.Contains(".youtube.com"))
-                        {
-                            string filtered = FilterCookies(body);
-                            if (IsYouTubeLoginCookiesValid(filtered))
-                            {
-                                SaveCookiesFromText(filtered, "VRCVideoCacher browser extension");
-                                OnStatusUpdate?.Invoke(this, "Successfully processed authenticated cookies from extension!");
-                            }
-                            else
-                            {
-                                OnStatusUpdate?.Invoke(this, "Received extension cookies without LOGIN_INFO (not logged in). Ignoring to prevent YouTube 403s.");
-                            }
-                        }
-                    }
-
-                    // Send a CORS-friendly 200 OK
-                    string response = "HTTP/1.1 200 OK\r\n" +
-                                      "Access-Control-Allow-Origin: *\r\n" +
-                                      "Access-Control-Allow-Methods: POST, OPTIONS\r\n" +
-                                      "Access-Control-Allow-Headers: Content-Type\r\n" +
-                                      "Connection: close\r\n\r\nOK";
-                    byte[] buffer = Encoding.UTF8.GetBytes(response);
-                    stream.Write(buffer, 0, buffer.Length);
-                }
-                catch (SocketException)
-                {
-                    // Thrown when the listener is stopped/aborted
-                    break;
-                }
-                catch (Exception e)
-                {
-                    OnError?.Invoke(this, new Exception("Error receiving cookies via TcpListener.", e));
-                }
-            }
         }
 
         public void Dispose()
         {
-            _isListeningForCookies = false;
             _isProxyListening = false;
             try
             {
-                _cookieListener?.Stop();
                 _sabrProxyListener?.Stop();
             }
             catch { }
@@ -605,42 +510,7 @@ namespace MediaPlayerCore.YtDlp
             _bgutilServerProcess = null;
         }
 
-        private void KillPluginDenoProcesses()
-        {
-            StopBgutilServerProcess();
-
-            string denoExe = DenoExecutablePath;
-            if (!File.Exists(denoExe))
-            {
-                return;
-            }
-
-            foreach (Process process in Process.GetProcessesByName("deno"))
-            {
-                try
-                {
-                    if (process.HasExited)
-                    {
-                        continue;
-                    }
-
-                    string? processPath = process.MainModule?.FileName;
-                    if (processPath != null
-                        && string.Equals(processPath, denoExe, StringComparison.OrdinalIgnoreCase))
-                    {
-                        process.Kill(true);
-                        process.WaitForExit(3000);
-                    }
-                }
-                catch
-                {
-                }
-                finally
-                {
-                    process.Dispose();
-                }
-            }
-        }
+        private void KillPluginDenoProcesses() => StopBgutilServerProcess();
 
         private static async Task<bool> TryDeleteDirectoryRobustAsync(string path)
         {
@@ -693,7 +563,7 @@ namespace MediaPlayerCore.YtDlp
 
         private static bool TryRobocopyMirrorDelete(string path)
         {
-            string emptyDir = Path.Combine(Path.GetTempPath(), "xivmp-empty-" + Guid.NewGuid().ToString("N"));
+            string emptyDir = Path.Combine(Path.GetTempPath(), "xivcircle-empty-" + Guid.NewGuid().ToString("N"));
             try
             {
                 Directory.CreateDirectory(emptyDir);
@@ -1348,7 +1218,7 @@ namespace MediaPlayerCore.YtDlp
                 OnStatusUpdate?.Invoke(this, $"Using cookies from browser: {CookieBrowser}");
             } else
             {
-                OnStatusUpdate?.Invoke(this, "No YouTube cookies found. Place cookies.txt in plugin dir, or install VRCVideoCacher browser extension.");
+                OnStatusUpdate?.Invoke(this, "请将 cookies.txt 放入同看插件目录。");
             }
         }
 
@@ -1725,10 +1595,6 @@ namespace MediaPlayerCore.YtDlp
             string localCookies = Path.Combine(pluginDir, "cookies.txt");
             if (File.Exists(localCookies)) return localCookies;
 
-            // 2. Check VRCVideoCacher's youtube_cookies.txt
-            string vrcCookies = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VRCVideoCacher", "youtube_cookies.txt");
-            if (File.Exists(vrcCookies)) return vrcCookies;
-
             return null;
         }
 
@@ -1949,7 +1815,7 @@ namespace MediaPlayerCore.YtDlp
                 return string.Empty;
             }
 
-            return "--extractor-args \"youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416\" ";
+            return "--extractor-args \"youtubepot-bgutilhttp:base_url=http://127.0.0.1:14416\" ";
         }
 
         /// <summary>
@@ -2349,7 +2215,7 @@ namespace MediaPlayerCore.YtDlp
         private SabrSession StartSabrSession(string url, bool isLive)
         {
             string sessionId = Guid.NewGuid().ToString("N");
-            string tempDir = Path.Combine(Path.GetTempPath(), $"xivmp-sabr-{sessionId}");
+            string tempDir = Path.Combine(Path.GetTempPath(), $"xivcircle-sabr-{sessionId}");
             Directory.CreateDirectory(tempDir);
             string outputTemplate = Path.Combine(tempDir, "stream.%(ext)s");
 
@@ -3131,7 +2997,7 @@ namespace MediaPlayerCore.YtDlp
         {
             if (string.IsNullOrWhiteSpace(text)) return false;
 
-            return text.Contains("127.0.0.1:4416", StringComparison.OrdinalIgnoreCase)
+            return text.Contains("127.0.0.1:14416", StringComparison.OrdinalIgnoreCase)
                 || text.Contains("pot:bgutil:http", StringComparison.OrdinalIgnoreCase)
                 || text.Contains("GVS PO Token", StringComparison.OrdinalIgnoreCase)
                 || text.Contains("requires a GVS PO Token", StringComparison.OrdinalIgnoreCase);
@@ -3180,20 +3046,20 @@ namespace MediaPlayerCore.YtDlp
                 }
 
                 KillPluginDenoProcesses();
-                KillListenersOnPort(4416);
+
                 await Task.Delay(500).ConfigureAwait(false);
 
                 StartBgutilServerProcess();
                 if (await WaitForBgutilServerReadyAsync())
                 {
                     _bgutilServerReady = true;
-                    OnStatusUpdate?.Invoke(this, "PO Token provider server ready on port 4416.");
+                    OnStatusUpdate?.Invoke(this, "PO Token provider server ready on port 14416.");
                 }
                 else
                 {
                     string detail = GetBgutilServerLogExcerpt();
                     OnError?.Invoke(this, new Exception(
-                        "PO Token provider server failed to start on http://127.0.0.1:4416. " +
+                        "PO Token provider server failed to start on http://127.0.0.1:14416. " +
                         "Open Media Player Settings → Sources and click Fix YouTube setup. " +
                         "If Windows asks to allow internet access, click Allow. " +
                         (string.IsNullOrWhiteSpace(detail) ? "" : detail)));
@@ -3244,7 +3110,7 @@ namespace MediaPlayerCore.YtDlp
 
         /// <summary>
         /// bgutil defaults to [::] which on Windows often does not accept 127.0.0.1 connections.
-        /// yt-dlp's PO provider plugin hardcodes http://127.0.0.1:4416 — bind there instead.
+        /// yt-dlp's PO provider plugin hardcodes http://127.0.0.1:14416 — bind there instead.
         /// </summary>
         private void EnsureBgutilServerBindPatch()
         {
@@ -3341,7 +3207,7 @@ namespace MediaPlayerCore.YtDlp
             var psi = new ProcessStartInfo
             {
                 FileName = DenoExecutablePath,
-                Arguments = "run --allow-env --allow-net --allow-ffi=. --allow-read=. ../src/main.ts -p 4416",
+                Arguments = "run --allow-env --allow-net --allow-ffi=. --allow-read=. ../src/main.ts -p 14416",
                 WorkingDirectory = BgutilNodeModulesDir,
                 UseShellExecute = false,
                 CreateNoWindow = true,
@@ -3440,7 +3306,7 @@ namespace MediaPlayerCore.YtDlp
             return false;
         }
 
-        private const string BgutilPingUrl = "http://127.0.0.1:4416/ping";
+        private const string BgutilPingUrl = "http://127.0.0.1:14416/ping";
 
         /// <summary>
         /// yt-dlp hardcodes 127.0.0.1 for the bgutil HTTP provider — do not use localhost/[::1] here.
@@ -3456,73 +3322,6 @@ namespace MediaPlayerCore.YtDlp
             catch
             {
                 return false;
-            }
-        }
-
-        private static void KillListenersOnPort(int port)
-        {
-            if (!OperatingSystem.IsWindows())
-            {
-                return;
-            }
-
-            try
-            {
-                var psi = new ProcessStartInfo
-                {
-                    FileName = "netstat",
-                    Arguments = "-ano",
-                    RedirectStandardOutput = true,
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                };
-
-                using var netstat = Process.Start(psi);
-                if (netstat == null)
-                {
-                    return;
-                }
-
-                string output = netstat.StandardOutput.ReadToEnd();
-                netstat.WaitForExit(5000);
-
-                string portToken = $":{port}";
-                var pids = new HashSet<int>();
-                foreach (string line in output.Split('\n'))
-                {
-                    if (!line.Contains("LISTENING", StringComparison.OrdinalIgnoreCase)
-                        || !line.Contains(portToken, StringComparison.Ordinal))
-                    {
-                        continue;
-                    }
-
-                    string[] parts = line.Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-                    if (parts.Length >= 5 && int.TryParse(parts[^1], out int pid) && pid > 0)
-                    {
-                        pids.Add(pid);
-                    }
-                }
-
-                foreach (int pid in pids)
-                {
-                    try
-                    {
-                        using Process process = Process.GetProcessById(pid);
-                        if (process.HasExited)
-                        {
-                            continue;
-                        }
-
-                        process.Kill(true);
-                        process.WaitForExit(3000);
-                    }
-                    catch
-                    {
-                    }
-                }
-            }
-            catch
-            {
             }
         }
 

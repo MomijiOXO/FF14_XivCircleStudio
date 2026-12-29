@@ -157,6 +157,7 @@ namespace XivMediaPlayer
 
 
 
+        public bool MuteGameMusic { get; set; } = false;
         public const string DefaultTranslationServerUrl = "";
 
 

@@ -38,27 +38,12 @@ namespace MediaPlayerCore.Resolvers
                 Environment.SetEnvironmentVariable("CefSharpDisableModuleInitializer", "1");
                 Environment.SetEnvironmentVariable("CEFSHARP_DISABLE_MODULE_INITIALIZER", "1");
 
-                // Explicitly resolve CefSharp assemblies from the cef/ folder since they are hidden from Dalamud
-                AppDomain.CurrentDomain.AssemblyResolve += (sender, args) =>
-                {
-                    var name = new AssemblyName(args.Name).Name;
-                    if (name.StartsWith("CefSharp"))
-                    {
-                        string path = Path.Combine(cefDir, name + ".dll");
-                        if (File.Exists(path))
-                        {
-                            return Assembly.LoadFrom(path);
-                        }
-                    }
-                    return null;
-                };
-
                 try {
                     SetDllDirectory(cefDir);
                     
                     string coreRuntimePath = Path.Combine(cefDir, "CefSharp.Core.Runtime.dll");
                     if (File.Exists(coreRuntimePath)) {
-                        Assembly.LoadFrom(coreRuntimePath);
+                        System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(typeof(CefSharpResolver).Assembly)!.LoadFromAssemblyPath(coreRuntimePath);
                     }
                 } catch (Exception ex) { 
                     Console.WriteLine("Failed to preload CefSharp.Core.Runtime.dll! " + ex);

@@ -168,7 +168,7 @@ namespace XivMediaPlayer
         private DateTime? _deferredBgmRestoreTime = null;
         private bool _killRestartQueued;
         private int _translationRevision;
-        private bool _translationServerErrorNotified;
+        private long _placementGeneration;
 
         private System.Numerics.Matrix4x4? _prevViewProjMatrix = null;
         private System.Numerics.Vector3? _prevCameraPos = null;
@@ -227,9 +227,9 @@ namespace XivMediaPlayer
 
         public void PrintErrorChatFormat(string format, params object[] args) => _chat.PrintError(string.Format(Translate(format), args));
 
-        public void PrintChatWithBody(string body) => _chat.Print(Translate("[Media Player] ") + Translate(body));
+        public void PrintChatWithBody(string body) => _chat.Print(Translate("[同看] ") + Translate(body));
 
-        public void PrintErrorChatWithBody(string body) => _chat.PrintError(Translate("[Media Player] ") + Translate(body));
+        public void PrintErrorChatWithBody(string body) => _chat.PrintError(Translate("[同看] ") + Translate(body));
 
         private void PrintVerbose(string message)
         {
@@ -252,17 +252,17 @@ namespace XivMediaPlayer
         {
             if (_ytDlpManager == null || !_config.EnableSabrProxy)
             {
-                PrintChat("[Media Player] YouTube SABR mode is off. Turn it on in Settings → Sources if you want buffered YouTube playback.");
+                PrintChat("[同看] YouTube SABR mode is off. Turn it on in Settings → Sources if you want buffered YouTube playback.");
                 return;
             }
 
             if (_ytDlpManager.IsYouTubeSetupRunning)
             {
-                PrintChat("[Media Player] YouTube setup is already running. Please wait a minute.");
+                PrintChat("[同看] YouTube setup is already running. Please wait a minute.");
                 return;
             }
 
-            PrintChat("[Media Player] Setting up YouTube helper... If Windows asks to use the internet, click Allow.");
+            PrintChat("[同看] Setting up YouTube helper... If Windows asks to use the internet, click Allow.");
             _ = Task.Run(async () =>
             {
                 bool ready = await _ytDlpManager.RetryYouTubeHelperSetupAsync().ConfigureAwait(false);
@@ -270,12 +270,12 @@ namespace XivMediaPlayer
                 {
                     if (ready)
                     {
-                        PrintChat("[Media Player] YouTube helper is ready. Try your video again.");
+                        PrintChat("[同看] YouTube helper is ready. Try your video again.");
                     }
                     else
                     {
                         PrintErrorChat(
-                            "[Media Player] YouTube setup did not finish. Open Settings → Sources and click Fix YouTube setup again. " +
+                            "[同看] YouTube setup did not finish. Open Settings → Sources and click Fix YouTube setup again. " +
                             "If a Windows popup appears, click Allow.");
                     }
                 });
@@ -288,13 +288,13 @@ namespace XivMediaPlayer
             _diagnosticLogMonitor.ScanForNewIssues();
             if (!_diagnosticLogMonitor.HasPendingReports)
             {
-                PrintChat("[Media Player] No recent plugin errors were found to send.");
+                PrintChat("[同看] No recent plugin errors were found to send.");
                 return;
             }
 
             if (Interlocked.CompareExchange(ref _isSendingDiagnostics, 1, 0) != 0)
             {
-                PrintChat("[Media Player] Error report upload already in progress.");
+                PrintChat("[同看] Error report upload already in progress.");
                 return;
             }
 
@@ -306,7 +306,7 @@ namespace XivMediaPlayer
                     if (!eligibility.CanSend)
                     {
                         string reason = eligibility.BlockReason;
-                        EnqueueFrameworkAction(() => PrintErrorChat("[Media Player] " + reason));
+                        EnqueueFrameworkAction(() => PrintErrorChat("[同看] " + reason));
                         return;
                     }
 
@@ -315,12 +315,12 @@ namespace XivMediaPlayer
                     {
                         if (ok)
                         {
-                            PrintChat("[Media Player] Error report sent. Thank you!");
+                            PrintChat("[同看] Error report sent. Thank you!");
                             _diagnosticNotifyShown = false;
                         }
                         else
                         {
-                            PrintErrorChat("[Media Player] " + (errorMessage ?? "Could not send error report. Check your internet connection and try again."));
+                            PrintErrorChat("[同看] " + (errorMessage ?? "Could not send error report. Check your internet connection and try again."));
                         }
                     });
                 }
@@ -411,7 +411,7 @@ namespace XivMediaPlayer
                         {
                             EnqueueFrameworkAction(() =>
                             {
-                                PrintChat("[Media Player] An error report was sent automatically to help fix a recent issue.");
+                                PrintChat("[同看] An error report was sent automatically to help fix a recent issue.");
                                 _diagnosticNotifyShown = false;
                             });
                         }
@@ -428,98 +428,18 @@ namespace XivMediaPlayer
             {
                 _diagnosticNotifyShown = true;
                 EnqueueFrameworkAction(() => PrintChat(
-                    "[Media Player] Something may have gone wrong. Open Media Player Settings and click Send error report if you need help."));
+                    "[同看] Something may have gone wrong. Open Media Player Settings and click Send error report if you need help."));
             }
         }
 
         public string FormatDmcaClipboardText(string url, string domain) =>
             string.Format(Translate("Content URL: {0}\n\nPlease contact {1} to report this content."), url, domain);
 
-        public void ApplyUiLanguageFromConfig()
-        {
-            int lang = Math.Clamp(_config.UiLanguage, 0, Translator.LanguageStringsDisplay.Length - 1);
-            _config.UiLanguage = lang;
-            Translator.UiLanguage = (LanguageEnum)lang;
-            Translator.ServerUrl = _config.GetEffectiveTranslationServerUrl();
-            Translator.ClearLastError();
-            _translationServerErrorNotified = false;
-            Interlocked.Increment(ref _translationRevision);
-            _titleTextureManager?.InvalidateLoadingCache();
-            UpdateMediaCommandHelp();
+        private string GetMediaHelpChatText() =>
+            "/circle 打开同看控制台\n/circle settings 播放器设置\n/circle screen 屏幕设置\n/circle video 视频浮窗\n/circle play <链接> 播放\n/circle stop 停止播放";
+        private string GetScreenCommandHelpText() =>
+            "/circle screen 打开屏幕设置，使用 place 放置、move 移动、rotate 旋转、scale 缩放、save 保存、reset 重置。";
 
-            if (lang != (int)LanguageEnum.English)
-            {
-                _ = Task.Run(async () => await Translator.ProbeServerAsync());
-            }
-        }
-
-        private string GetMediaCommandHelpText()
-        {
-            return Translate("Media Player commands.\n") +
-                Translate(" /media — Open settings\n") +
-                Translate(" /media rtmp <url> — Tune into an RTMP stream\n") +
-                Translate(" /media play <url> — Play a media URL\n") +
-                Translate(" /media stop — Stop current stream\n") +
-                Translate(" /media video — Toggle video window");
-        }
-
-        private string GetMediaHelpChatText()
-        {
-            return Translate("Media Player commands.\n") +
-                Translate(" /media — Open settings\n") +
-                Translate(" /media rtmp <url> — Tune into an RTMP stream\n") +
-                Translate(" /media play <url> — Play a media URL\n") +
-                Translate(" /media stop — Stop current stream\n") +
-                Translate(" /media video — Toggle video window\n") +
-                Translate(" /media screen [place|move|rotate|scale|reset|save] — 3D screen\n") +
-                Translate(" /media ytdlp-update — Update yt-dlp\n") +
-                Translate(" /media help — Show this help");
-        }
-
-        private string GetScreenCommandHelpText()
-        {
-            return Translate("[Media Player] Screen commands:\n") +
-                Translate(" /media screen place — Place screen at your look-at point\n") +
-                Translate(" /media screen move <x> <y> <z> — Adjust position\n") +
-                Translate(" /media screen rotate <yaw> [pitch] — Set rotation\n") +
-                Translate(" /media screen scale <w> <h> — Set size (world units)\n") +
-                Translate(" /media screen reset — Return to overlay mode\n") +
-                Translate(" /media screen save — Save current placement");
-        }
-
-        private void UpdateMediaCommandHelp()
-        {
-            _commandManager.RemoveHandler("/media");
-            _commandManager.AddHandler("/media", new Dalamud.Game.Command.CommandInfo(OnMediaCommand)
-            {
-                HelpMessage = GetMediaCommandHelpText(),
-                ShowInHelp = true,
-            });
-
-        }
-
-        private void InitializeLocalization()
-        {
-            string cachePath = Path.Combine(_pluginInterface.ConfigDirectory.FullName, "translation-cache.json");
-            Translator.CacheLocation = cachePath;
-            Translator.LoadCache(cachePath);
-            ApplyUiLanguageFromConfig();
-            Translator.OnTranslationEvent += (_, _) =>
-            {
-                Interlocked.Increment(ref _translationRevision);
-                EnqueueFrameworkAction(RefreshLocalizedOverlays);
-            };
-            Translator.OnError += (_, ex) =>
-            {
-                _pluginLog.Warning($"[Localization] {ex.Message}");
-                if (_config.UiLanguage != (int)LanguageEnum.English && !_translationServerErrorNotified)
-                {
-                    _translationServerErrorNotified = true;
-                    EnqueueFrameworkAction(() =>
-                        PrintErrorChat("[Media Player] Translation server unreachable. UI will stay in English until it responds."));
-                }
-            };
-        }
         public bool IsHousingMenuOpen => _wasHousingMenuOpen;
 
         /// <summary>
@@ -535,11 +455,18 @@ namespace XivMediaPlayer
         internal string PlaybackDirectory => _dependencyManager.DependenciesDir;
         internal bool RuntimeReady => _dependencyManager.IsReady;
         internal bool NativeScene => _dependencyManager.IsReady && _hasBeenInitialized && _worldRenderer!=null;
-        internal void StudioMenu(string action) => OnMediaCommand("/media",action);
+        internal void StudioMenu(string action) => OnMediaCommand("/circle",action);
         internal void ShowVideo()=>_videoWindow.IsOpen=true;
         internal void UseServer(string value) {
             _config.ServerUrl=value;
             if(ServerClient.BaseUrl!=value){
+                Interlocked.Increment(ref _placementGeneration);
+                _roomTvPlacements.Clear();
+                _nearbyTvs.Clear();
+                CurrentTvPlacement = null;
+                _interactionTvId = null;
+                _pendingPlacementSyncLocationKey = null;
+                DisableOrphanWorldScreen();
                 ServerClient.Dispose();
                 ServerClient=new Networking.ServerClient(value,_pluginLog);
             }
@@ -571,7 +498,6 @@ namespace XivMediaPlayer
 
         private bool _isDisposing;
 
-        private DateTime _lastClipboardCheck = DateTime.MinValue;
         private DateTime _lastServerSyncPush = DateTime.MinValue;
         private DateTime _lastHistoryUpdate = DateTime.MinValue;
         private DateTime? _deferredTerritoryChangeTime = null;
@@ -591,7 +517,6 @@ namespace XivMediaPlayer
         private System.Numerics.Vector3? _cachedLocalPlayerPosition = null;
         private uint _cachedLocalPlayerWorldId = 0;
 
-        private int _lastCookieHash;
         private bool _hasBeenInitialized;
 
         [System.Runtime.InteropServices.DllImport("user32.dll")]
@@ -688,10 +613,7 @@ namespace XivMediaPlayer
                 }
             });
 
-            // Bypass Dalamud's assembly resolver for CefSharp natively (just in case)
-            AppDomain.CurrentDomain.AssemblyResolve += (sender, args) => { return null; };
-
-            System.Runtime.Loader.AssemblyLoadContext.Default.Resolving += (context, assemblyName) =>
+            System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(typeof(Plugin).Assembly)!.Resolving += (context, assemblyName) =>
             {
                 if (assemblyName.Name != null && assemblyName.Name.StartsWith("CefSharp"))
                 {
@@ -715,7 +637,6 @@ namespace XivMediaPlayer
             {
                 MarkConfigDirty();
             }
-            InitializeLocalization();
             RefreshDiagnosticReportEligibility();
 
             // Initialize yt-dlp manager
@@ -738,13 +659,13 @@ namespace XivMediaPlayer
                     {
                         _lastDrmWarningTime = DateTime.UtcNow;
                         EnqueueFrameworkAction(() => PrintErrorChat(
-                            "[Media Player] Media is DRM protected and cannot be played."));
+                            "[同看] Media is DRM protected and cannot be played."));
                     }
                 }
                 else if (MediaPlayerCore.YtDlp.YtDlpManager.IsYouTubeSessionError(ex.Message))
                 {
                     EnqueueFrameworkAction(() => PrintErrorChat(
-                        "[Media Player] YouTube rejected the session. Export fresh cookies via VRCVideoCacher (private/incognito window), restart the plugin, and retry."));
+                        "[同看] YouTube rejected the session. Export fresh cookies via VRCVideoCacher (private/incognito window), restart the plugin, and retry."));
                 }
             };
 
@@ -830,7 +751,6 @@ namespace XivMediaPlayer
 
 
             // Register commands (help text refreshed when language changes)
-            UpdateMediaCommandHelp();
 
             // Hook events
             _framework.Update += OnFrameworkUpdate;
@@ -853,7 +773,6 @@ namespace XivMediaPlayer
             // Start proxy server for stream routing
             MediaPlayerCore.StreamProxy.Instance.Start();
             _pluginLog.Information($"[Media Proxy] Transport: {MediaPlayerCore.StreamProxy.TransportName}");
-            ApplyUiLanguageFromConfig();
         }
 
         #region Framework / Initialization
@@ -870,7 +789,7 @@ namespace XivMediaPlayer
                 }
                 catch (Exception e)
                 {
-                    _pluginLog.Warning(e, "[Media Player] Framework action failed.");
+                    _pluginLog.Warning(e, "[同看] Framework action failed.");
                 }
             }
 
@@ -1130,38 +1049,8 @@ namespace XivMediaPlayer
                 }
             }
 
-            // Clipboard cookie watcher. Check every 5 seconds.
-            CheckClipboardForCookies();
 
             FlushPendingConfigSave();
-        }
-
-        private void CheckClipboardForCookies()
-        {
-            if ((DateTime.UtcNow - _lastClipboardCheck).TotalSeconds < 5) return;
-            _lastClipboardCheck = DateTime.UtcNow;
-
-            try
-            {
-                string? clipText = ImGui.GetClipboardText();
-                if (string.IsNullOrEmpty(clipText)) return;
-
-                int hash = clipText.GetHashCode();
-                if (hash == _lastCookieHash) return;
-
-                if (YtDlpManager.IsNetscapeCookieFormat(clipText))
-                {
-                    _lastCookieHash = hash;
-                    if (_ytDlpManager.SaveCookiesFromText(clipText))
-                    {
-                        _pluginLog.Info("[yt-dlp] Auto-detected YouTube cookies from clipboard.");
-                    }
-                }
-            }
-            catch
-            {
-                // Clipboard access can throw. Silently ignore.
-            }
         }
 
         private bool IsPlayerAlone()
@@ -1247,7 +1136,7 @@ namespace XivMediaPlayer
                 if (!_localPlayerNullLogged)
                 {
                     _localPlayerNullLogged = true;
-                    _pluginLog.Debug("[Media Player] LocalPlayer not ready yet; media manager init deferred.");
+                    _pluginLog.Debug("[同看] LocalPlayer not ready yet; media manager init deferred.");
                 }
                 _hasBeenInitialized = false; // Allow retry next frame
                 return;
@@ -1255,7 +1144,7 @@ namespace XivMediaPlayer
 
             _localPlayerNullLogged = false;
 
-            _pluginLog.Info("[Media Player] Initializing media manager...");
+            _pluginLog.Info("[同看] Initializing media manager...");
             _playerObject = new MediaGameObject(localPlayer.Name.TextValue, localPlayer.Position);
             _tvAudioObject = new MediaGameObject("TV", System.Numerics.Vector3.Zero);
             _camera = CameraManager.Instance()->GetActiveCamera();
@@ -1270,7 +1159,7 @@ namespace XivMediaPlayer
             _mediaManager.LiveStreamVolume = _config.LivestreamVolume;
             _mediaManager.SetDesktopAudioVisualsEnabled(_config.DesktopAudioVisualsEnabled);
             _videoWindow.MediaManager = _mediaManager;
-            _pluginLog.Info("[Media Player] Media manager initialized successfully.");
+            _pluginLog.Info("[同看] Media manager initialized successfully.");
         }
 
         private Dalamud.Game.ClientState.Objects.Types.IGameObject GetLocalPlayer()
@@ -1281,13 +1170,13 @@ namespace XivMediaPlayer
                 var player = _objectTable[0];
                 if (player != null)
                 {
-                    // _pluginLog.Debug($"[Media Player] Found LocalPlayer from ObjectTable: {player.Name}");
+                    // _pluginLog.Debug($"[同看] Found LocalPlayer from ObjectTable: {player.Name}");
                 }
                 return player;
             }
             catch (Exception e)
             {
-                _pluginLog.Warning(e, "[Media Player] Failed to get LocalPlayer from ObjectTable");
+                _pluginLog.Warning(e, "[同看] Failed to get LocalPlayer from ObjectTable");
             }
             return null;
         }
@@ -1361,9 +1250,9 @@ namespace XivMediaPlayer
                 case "depth":
                     _depthPreviewWindow.IsOpen = !_depthPreviewWindow.IsOpen;
                     if (_depthPreviewWindow.IsOpen)
-                        PrintChat("[Media Player] Depth preview opened.");
+                        PrintChat("[同看] Depth preview opened.");
                     else
-                        PrintChat("[Media Player] Depth preview closed.");
+                        PrintChat("[同看] Depth preview closed.");
                     break;
 
                 case "rtmp":
@@ -1383,8 +1272,8 @@ namespace XivMediaPlayer
                         string url = splitArgs[1];
                         if (_playerObject == null)
                         {
-                            PrintErrorChat("[Media Player] Not initialized yet. Are you logged in?");
-                            _pluginLog.Warning("[Media Player] _playerObject is null. _hasBeenInitialized=" + _hasBeenInitialized);
+                            PrintErrorChat("[同看] Not initialized yet. Are you logged in?");
+                            _pluginLog.Warning("[同看] _playerObject is null. _hasBeenInitialized=" + _hasBeenInitialized);
                             break;
                         }
                         _lastStreamObject = CurrentAudioSource;
@@ -1396,7 +1285,7 @@ namespace XivMediaPlayer
                         if (YtDlpManager.IsUrlSupported(url))
                         {
                             // Invoke yt-dlp resolution
-                            PrintVerbose("[Media Player] Resolving URL via yt-dlp...");
+                            PrintVerbose("[同看] Resolving URL via yt-dlp...");
                             PlayRouted(url, CurrentAudioSource);
                         }
                         else
@@ -1407,29 +1296,29 @@ namespace XivMediaPlayer
                     }
                     else
                     {
-                        PrintErrorChat("[Media Player] Usage: /media play <url>");
+                        PrintErrorChat("[同看] Usage: /circle play <url>");
                     }
                     break;
 
                 case "ytdlp-update":
                     if (_ytDlpManager.IsAvailable())
                     {
-                        PrintVerbose("[Media Player] Updating yt-dlp...");
+                        PrintVerbose("[同看] Updating yt-dlp...");
                         Task.Run(async () =>
                         {
                             bool success = await _ytDlpManager.SelfUpdate();
                             EnqueueFrameworkAction(() =>
                             {
                                 if (success)
-                                    PrintChat("[Media Player] yt-dlp updated.");
+                                    PrintChat("[同看] yt-dlp updated.");
                                 else
-                                    PrintChat("[Media Player] yt-dlp update failed.");
+                                    PrintChat("[同看] yt-dlp update failed.");
                             });
                         });
                     }
                     else
                     {
-                        PrintErrorChat("[Media Player] yt-dlp not found. Set the path in /media settings.");
+                        PrintErrorChat("[同看] yt-dlp not found. Set the path in /circle settings.");
                     }
                     break;
 
@@ -1438,13 +1327,13 @@ namespace XivMediaPlayer
                     _mediaManager?.StopStream();
                     RestoreBgm();
                     ResetStreamValues();
-                    PrintVerbose("[Media Player] Stream stopped.");
+                    PrintVerbose("[同看] Stream stopped.");
                     break;
 
                 case "fixaudio":
                     RestoreBgm();
                     FixWindowsVolume();
-                    PrintChat("[Media Player] Game audio restored.");
+                    PrintChat("[同看] Game audio restored.");
                     break;
 
                 case "video":
@@ -1460,7 +1349,7 @@ namespace XivMediaPlayer
                     
                     if (!hasPrivileges)
                     {
-                        PrintErrorChat("[Media Player] The screen settings menu can only be accessed while the 'Edit Furnishings' housing menu is open or you are outdoors.");
+                        PrintErrorChat("[同看] The screen settings menu can only be accessed while the 'Edit Furnishings' housing menu is open or you are outdoors.");
                         break;
                     }
 
@@ -1503,7 +1392,7 @@ namespace XivMediaPlayer
 
             if (!isAutoSync && !CanControlCurrentTvPlayback())
             {
-                PrintErrorChat("[Media Player] Cannot play stream: The TV in this room is locked by its owner.");
+                PrintErrorChat("[同看] Cannot play stream: The TV in this room is locked by its owner.");
                 return;
             }
 
@@ -1521,9 +1410,9 @@ namespace XivMediaPlayer
                 _mediaManager.PlayStream(audioGameObject, playUrl, _config.SpatialAudioEnabled, startTimeMs, httpHeaders);
                 _lastStreamURL = url;
                 _currentStreamer = "Stream";
-                PrintVerbose(@"[Media Player] Playing stream!" +
-                  "\r\nUse \"/media video\" to toggle the video feed." +
-                  "\r\nUse \"/media stop\" to stop the stream.");
+                PrintVerbose(@"[同看] Playing stream!" +
+                  "\r\nUse \"/circle video\" to toggle the video feed." +
+                  "\r\nUse \"/circle stop\" to stop the stream.");
             }
 
             if (!isAutoSync)
@@ -1667,7 +1556,7 @@ namespace XivMediaPlayer
                     catch (Exception ex)
                     {
                         _pluginLog.Warning(ex, "[Live] HLS proxy setup failed.");
-                        PrintErrorChatFormat("[Media Player] Live stream setup failed: {0}", ex.Message);
+                        PrintErrorChatFormat("[同看] Live stream setup failed: {0}", ex.Message);
                         return;
                     }
                 }
@@ -1983,7 +1872,7 @@ namespace XivMediaPlayer
 
             if (activeStream.EnsurePlaying())
             {
-                _pluginLog.Information($"[Media Player] Auto-started playback (attempt {_playbackEnsureAttempts}).");
+                _pluginLog.Information($"[同看] Auto-started playback (attempt {_playbackEnsureAttempts}).");
                 if (activeStream.PlaybackState == NAudio.Wave.PlaybackState.Playing)
                 {
                     ResetPlaybackEnsureState();
@@ -2062,7 +1951,7 @@ namespace XivMediaPlayer
 
             if (!isAutoSync && !CanControlCurrentTvPlayback())
             {
-                PrintErrorChat("[Media Player] Cannot play: The TV in this room is locked by its owner.");
+                PrintErrorChat("[同看] Cannot play: The TV in this room is locked by its owner.");
                 return;
             }
 
@@ -2117,7 +2006,7 @@ namespace XivMediaPlayer
                         _currentStreamer = "Direct Stream";
                         _currentMediaTitle = "Direct Stream";
 
-                        PrintVerbose("[Media Player] Playing direct stream!\r\nUse \"/media video\" to toggle the video feed.\r\nUse \"/media stop\" to stop.");
+                        PrintVerbose("[同看] Playing direct stream!\r\nUse \"/circle video\" to toggle the video feed.\r\nUse \"/circle stop\" to stop.");
 
                         if (!isAutoSync)
                         {
@@ -2139,7 +2028,7 @@ namespace XivMediaPlayer
             {
                 if (_ytDlpInitTask != null && !_ytDlpInitTask.IsCompleted)
                 {
-                    EnqueueFrameworkAction(() => PrintVerbose("[Media Player] Waiting for yt-dlp download/update to finish..."));
+                    EnqueueFrameworkAction(() => PrintVerbose("[同看] Waiting for yt-dlp download/update to finish..."));
                     await _ytDlpInitTask;
                 }
                 if (resolutionId != _currentResolutionId) return;
@@ -2236,24 +2125,27 @@ namespace XivMediaPlayer
 
                     if (!Uri.TryCreate(url, UriKind.Absolute, out _))
                     {
-                        _pluginLog.Warning($"[Media Player] Invalid stream URL rejected: {url}");
+                        _pluginLog.Warning($"[同看] Invalid stream URL rejected: {url}");
                         return;
                     }
 
                     if (streamUrls == null || streamUrls.Length == 0 || string.IsNullOrEmpty(streamUrls[0]))
                         {
                             // Fallback to CefSharp for heavily protected sites
-                            EnqueueFrameworkAction(() => PrintVerbose("[Media Player] yt-dlp failed. Falling back to embedded browser resolver..."));
+                            EnqueueFrameworkAction(() => PrintVerbose("[同看] yt-dlp failed. Falling back to embedded browser resolver..."));
 
                         MediaPlayerCore.Resolvers.CefSharpResolverResult? cefResult = null;
                         try
                         {
+                            // Chromium can be initialized only once per process.
+                            if (_pluginInterface.InstalledPlugins.Any(p => p.InternalName == "XivMediaPlayer" && p.IsLoaded))
+                                throw new InvalidOperationException("原版播放器已启用，跳过共享浏览器回退。请使用直播直链。");
                             MediaPlayerCore.Resolvers.CefSharpResolver.Initialize(_dependencyManager.DependenciesDir);
                             cefResult = await MediaPlayerCore.Resolvers.CefSharpResolver.ResolveStreamUrlAsync(url);
                         }
                         catch (Exception ex)
                         {
-                            _pluginLog.Warning(ex, "[Media Player] CefSharp resolver crashed.");
+                            _pluginLog.Warning(ex, "[同看] CefSharp resolver crashed.");
                         }
 
                         if (cefResult != null && !string.IsNullOrEmpty(cefResult.Url))
@@ -2274,7 +2166,7 @@ namespace XivMediaPlayer
                                 });
                             }
 
-                            EnqueueFrameworkAction(() => PrintVerbose("[Media Player] Embedded browser successfully found stream URL."));
+                            EnqueueFrameworkAction(() => PrintVerbose("[同看] Embedded browser successfully found stream URL."));
 
                             // Merge headers
                             if (metadata == null) metadata = new MediaPlayerCore.YtDlp.YtDlpMetadata();
@@ -2288,11 +2180,11 @@ namespace XivMediaPlayer
                             try
                             {
                                 streamUrls[0] = MediaPlayerCore.StreamProxy.Instance.RegisterStream(cefResult.Url, metadata.HttpHeaders, cefResult.M3u8Content);
-                                _pluginLog.Info($"[Media Player] Proxying stream URL: {streamUrls[0]}");
+                                _pluginLog.Info($"[同看] Proxying stream URL: {streamUrls[0]}");
                             }
                             catch (Exception proxyEx)
                             {
-                                _pluginLog.Warning(proxyEx, "[Media Player] Failed to proxy stream URL, falling back to direct.");
+                                _pluginLog.Warning(proxyEx, "[同看] Failed to proxy stream URL, falling back to direct.");
                             }
                         }
                         else
@@ -2300,7 +2192,7 @@ namespace XivMediaPlayer
                             var fallbackHeaders = metadata?.HttpHeaders;
                             EnqueueFrameworkAction(() =>
                             {
-                                PrintErrorChat("[Media Player] Failed to resolve URL natively. Trying direct playback...");
+                                PrintErrorChat("[同看] Failed to resolve URL natively. Trying direct playback...");
                                 TuneIntoStream(url, audioGameObject, startTimeMs, fallbackHeaders);
                             });
                             return;
@@ -2379,7 +2271,7 @@ namespace XivMediaPlayer
                         _currentStreamer = !string.IsNullOrEmpty(uploader) ? uploader : title;
                         _currentMediaTitle = title;
 
-                        PrintVerboseFormat("[Media Player] Now playing: {0}{1}{2}\r\nUse \"/media video\" to toggle the video feed.\r\nUse \"/media stop\" to stop.",
+                        PrintVerboseFormat("[同看] Now playing: {0}{1}{2}\r\nUse \"/circle video\" to toggle the video feed.\r\nUse \"/circle stop\" to stop.",
                             title,
                             !string.IsNullOrEmpty(uploader) ? string.Format(Translate(" by {0}"), uploader) : "",
                             !string.IsNullOrEmpty(statusMsg) ? string.Format(Translate(" [{0}]"), statusMsg) : "");
@@ -2455,7 +2347,7 @@ namespace XivMediaPlayer
         private void _mediaManager_OnNewMediaTriggered(object sender, EventArgs e)
         {
             EnqueueFrameworkAction(() => {
-                PrintVerbose("[Media Player] Starting Stream...");
+                PrintVerbose("[同看] Starting Stream...");
                 _mediaErrorCount = 0; // Reset errors on successful start
                 _videoWindow?.ResetForNewMedia(); // drop stale frame buffer and texture from the previous video
             });
@@ -2464,7 +2356,7 @@ namespace XivMediaPlayer
         private void _mediaManager_OnPlaybackFinished(object? sender, string e)
         {
             if(Shared)return;
-            PrintVerbose("[Media Player] Playback finished.");
+            PrintVerbose("[同看] Playback finished.");
 
             if (_lastStreamIsLive && !_playbackHasRenderedFrames && _streamWasPlaying)
             {
@@ -2479,7 +2371,7 @@ namespace XivMediaPlayer
                     && isYouTube
                     && YtDlpManager.IsHlsStreamUrl(_streamURLs[0]))
                 {
-                    _pluginLog.Warning("[Media Player] Live direct HLS failed — retrying via proxy.");
+                    _pluginLog.Warning("[同看] Live direct HLS failed — retrying via proxy.");
                     _liveProxyFallbackPending = true;
                     _mediaManager?.StopStream();
                     var headers = _ytDlpManager.BuildPlaybackHeaders(
@@ -2490,7 +2382,7 @@ namespace XivMediaPlayer
                     return;
                 }
 
-                _pluginLog.Warning("[Media Player] Live stream ended before any video frames were decoded.");
+                _pluginLog.Warning("[同看] Live stream ended before any video frames were decoded.");
                 TryEnsurePlaybackStarted(force: true);
                 return;
             }
@@ -2607,7 +2499,7 @@ namespace XivMediaPlayer
             if (_mediaManager?.ActiveStream != null || !string.IsNullOrEmpty(_lastStreamURL))
             {
                 _mediaManager?.StopStream();
-                _pluginLog.Information("[Media Player] Stopped playback because this area has no screens.");
+                _pluginLog.Information("[同看] Stopped playback because this area has no screens.");
             }
         }
 
@@ -2814,24 +2706,6 @@ namespace XivMediaPlayer
             if (!string.Equals(tv.Id, CurrentTvPlacement.Id, StringComparison.Ordinal)) return false;
             if (renderTransform.ScreensaverStyle != ScreensaverStyleCustomImage) return false;
             return !string.IsNullOrWhiteSpace(renderTransform.IdleBrandingUrl);
-        }
-
-        private void ApplyRoomTvsPreferringLocal(string primaryKey, IEnumerable<TvPlacement> serverTvs)
-        {
-            var localById = _roomTvPlacements
-                .Where(t => t != null && t.LocationKey == primaryKey)
-                .ToDictionary(t => t.Id, StringComparer.Ordinal);
-
-            foreach (var serverTv in serverTvs)
-            {
-                if (!localById.ContainsKey(serverTv.Id))
-                {
-                    localById[serverTv.Id] = serverTv;
-                }
-            }
-
-            _roomTvPlacements.RemoveAll(t => t != null && t.LocationKey == primaryKey);
-            _roomTvPlacements.AddRange(localById.Values.Where(IsValidTvPlacement));
         }
 
         internal bool TryGetBannerImageAspect(BannerPlacement? banner, out float widthOverHeight)
@@ -3606,6 +3480,7 @@ namespace XivMediaPlayer
 
         internal void UpsertRoomTv(TvPlacement tv)
         {
+            Interlocked.Increment(ref _placementGeneration);
             if (!IsValidTvPlacement(tv)) return;
 
             int index = _roomTvPlacements.FindIndex(t => t != null && t.Id == tv.Id);
@@ -3623,6 +3498,8 @@ namespace XivMediaPlayer
 
         internal void RemoveRoomTv(string tvId)
         {
+            Interlocked.Increment(ref _placementGeneration);
+            _nearbyTvs.RemoveAll(t => t.Id == tvId);
             _roomTvPlacements.RemoveAll(t => t.Id == tvId);
             _pendingPlacementSyncLocationKey = null;
             var keyToRemove = _config.ScreenPlacementsByTvId.Keys.FirstOrDefault(k => k.EndsWith("#" + tvId, StringComparison.Ordinal));
@@ -3976,7 +3853,9 @@ namespace XivMediaPlayer
             // placement request cannot delay (or prevent) drift correction.
             Task mediaSyncTask = FetchMediaFromServerAsync(primaryKey);
 
+            long generation = Interlocked.Increment(ref _placementGeneration);
             var tvs = await ServerClient.GetTvsBatchAsync(keys);
+            if (tvs == null) { await mediaSyncTask; return; }
             var nearbySnapshot = tvs?.Where(t => t != null).ToList() ?? new List<TvPlacement>();
 
             var roomTvs = nearbySnapshot
@@ -4010,27 +3889,22 @@ namespace XivMediaPlayer
 
             RunOnFrameworkThread(() =>
             {
+                if (_disposed || generation != Interlocked.Read(ref _placementGeneration)
+                    || primaryKey != GetLocationKey()) return;
                 _nearbyTvs = nearbyCopy;
-
                 bool preferLocalPlacements = ShouldPreferLocalPlacementEdits();
-                if (preferLocalPlacements)
+                // Preserve edits only for IDs still present in a successful server snapshot.
+                var reconciled = roomTvsSnapshot.Select(remote => preferLocalPlacements
+                    ? _roomTvPlacements.FirstOrDefault(local => local.LocationKey == remote.LocationKey && local.Id == remote.Id) ?? remote
+                    : remote).ToList();
+                _roomTvPlacements.Clear();
+                _roomTvPlacements.AddRange(reconciled);
+                if (CurrentTvPlacement != null && !reconciled.Any(t => t.Id == CurrentTvPlacement.Id))
                 {
-                    ApplyRoomTvsPreferringLocal(primaryKey, roomTvsSnapshot);
+                    CurrentTvPlacement = null;
+                    _pendingPlacementSyncLocationKey = null;
+                    _interactionTvId = null;
                 }
-                else
-                {
-                    var mergedRoomTvs = new List<TvPlacement>(roomTvsSnapshot);
-                    var serverTvIds = new HashSet<string>(mergedRoomTvs.Select(t => t.Id));
-                    foreach (var localTv in _roomTvPlacements.Where(t => t != null && t.LocationKey == primaryKey && !serverTvIds.Contains(t.Id)))
-                    {
-                        mergedRoomTvs.Add(CopyTvPlacementForSync(localTv));
-                    }
-
-                    _roomTvPlacements.Clear();
-                    _roomTvPlacements.AddRange(mergedRoomTvs.Where(IsValidTvPlacement));
-                }
-
-                _roomTvPlacements.RemoveAll(t => t == null);
 
                 var mergedRoomTvsForSelection = _roomTvPlacements
                     .Where(t => t != null && t.LocationKey == primaryKey)
@@ -4336,11 +4210,11 @@ namespace XivMediaPlayer
                 {
                     if (!HasActiveWorldScreens())
                     {
-                        _pluginLog.Information($"[Media Player] Skipping media resume for {key}: no screens in this area.");
+                        _pluginLog.Information($"[同看] Skipping media resume for {key}: no screens in this area.");
                         return;
                     }
 
-                    PrintVerbose("[Media Player] Resuming playback in this room...");
+                    PrintVerbose("[同看] Resuming playback in this room...");
                     _lastStreamObject = CurrentAudioSource;
                     PlayRouted(state.CurrentUrl, CurrentAudioSource, (int)state.TimecodeMs, isAutoSync: true);
                 }
@@ -4419,7 +4293,7 @@ namespace XivMediaPlayer
                     // If we successfully pushed a foreground sync, we are definitely the DJ now.
                     if (!isBackgroundSync)
                     {
-                        PrintVerbose("[Media Player] Server push successful!");
+                        PrintVerbose("[同看] Server push successful!");
                         _isLocalDj = true;
                         _currentMediaOwnerId = _config.OwnerId;
                     }
@@ -4437,7 +4311,7 @@ namespace XivMediaPlayer
                 {
                     _isLocalDj = false;
                     _currentMediaOwnerId = "";
-                    PrintErrorChat("[Media Player] Cannot share media: The TV in this room is locked by its owner.");
+                    PrintErrorChat("[同看] Cannot share media: The TV in this room is locked by its owner.");
                     MarkLocalPlaybackSyncProtected(lastUrl);
                     await FetchMediaFromServerAsync();
                 }
@@ -4449,11 +4323,11 @@ namespace XivMediaPlayer
 
                     if (IsPlayerAlone())
                     {
-                        PrintChatFormat("[Media Player] {0} (Playing locally only since you are alone).", ex.Message);
+                        PrintChatFormat("[同看] {0} (Playing locally only since you are alone).", ex.Message);
                     }
                     else
                     {
-                        PrintErrorChatFormat("[Media Player] {0} Cannot share video because others are around.", ex.Message);
+                        PrintErrorChatFormat("[同看] {0} Cannot share video because others are around.", ex.Message);
                         await FetchMediaFromServerAsync();
                     }
                 }
@@ -4462,7 +4336,7 @@ namespace XivMediaPlayer
                     _pluginLog.Warning(ex, "[Sync] Server connection failed.");
                     if (!isBackgroundSync)
                     {
-                        PrintErrorChat("[Media Player] Cannot connect to sync server. It may be offline.");
+                        PrintErrorChat("[同看] Cannot connect to sync server. It may be offline.");
                     }
                 }
                 catch (Exception ex)
@@ -4597,7 +4471,7 @@ namespace XivMediaPlayer
                             return;
                         }
 
-                        PrintVerbose("[Media Player] Server Sync: Now playing media loaded by the room owner.");
+                        PrintVerbose("[同看] Server Sync: Now playing media loaded by the room owner.");
 
                         _mediaQueue.Clear();
                         foreach (var url in state.Playlist) if (!MediaPlayerCore.MediaObject.IsDisabledSource(url)) _mediaQueue.Enqueue(url);
@@ -4700,7 +4574,7 @@ namespace XivMediaPlayer
                     {
                         int gridX = (int)Math.Floor(playerPos.Value.X / 60.0f);
                         int gridZ = (int)Math.Floor(playerPos.Value.Z / 60.0f);
-                        keys.Add($"zone_{worldId}_{ward}_{territoryId}_grid_{gridX}_{gridZ}");
+                        keys.Add($"zone_xcs1_{worldId}_{ward}_{territoryId}_grid_{gridX}_{gridZ}");
                     }
                 }
             }
@@ -4724,12 +4598,12 @@ namespace XivMediaPlayer
 
                 if (housingMgr != null && housingMgr->IsInside())
                 {
-                    return $"house_{worldId}_{territoryId}_{ward}_{plot}_{room}_{indoorHouseId}";
+                    return $"house_xcs1_{worldId}_{territoryId}_{ward}_{plot}_{room}_{indoorHouseId}";
                 }
 
                 if (housingMgr != null && plot >= 0 && ward >= 0)
                 {
-                    return $"zone_{worldId}_{ward}_{territoryId}_plot_{plot}";
+                    return $"zone_xcs1_{worldId}_{ward}_{territoryId}_plot_{plot}";
                 }
 
                 if (territoryId == 1055)
@@ -4740,7 +4614,7 @@ namespace XivMediaPlayer
                         var localPlayer = GetLocalPlayer();
                         if (localPlayer != null)
                         {
-                            return $"island_{worldId}_{localPlayer.Name.TextValue}";
+                            return $"island_xcs1_{worldId}_{localPlayer.Name.TextValue}";
                         }
                     }
                     else
@@ -4748,7 +4622,7 @@ namespace XivMediaPlayer
                         // Visiting another island. Try to guess owner from party leader, or use automated fallback.
                         if (_partyList.Length > 0 && _partyList[0] != null)
                         {
-                            return $"island_{worldId}_{_partyList[0].Name.TextValue}";
+                            return $"island_xcs1_{worldId}_{_partyList[0].Name.TextValue}";
                         }
 
                         // Fallback: guess the owner based on the first other player in the object table.
@@ -4759,7 +4633,7 @@ namespace XivMediaPlayer
                             if (obj is Dalamud.Game.ClientState.Objects.SubKinds.IPlayerCharacter pc && 
                                 lp != null && pc.Name.TextValue != lp.Name.TextValue)
                             {
-                                return $"island_{worldId}_{pc.Name.TextValue}";
+                                return $"island_xcs1_{worldId}_{pc.Name.TextValue}";
                             }
                         }
 
@@ -4772,14 +4646,14 @@ namespace XivMediaPlayer
                 {
                     int gridX = (int)Math.Floor(playerPos.Value.X / 60.0f);
                     int gridZ = (int)Math.Floor(playerPos.Value.Z / 60.0f);
-                    return $"zone_{worldId}_{ward}_{territoryId}_grid_{gridX}_{gridZ}";
+                    return $"zone_xcs1_{worldId}_{ward}_{territoryId}_grid_{gridX}_{gridZ}";
                 }
 
-                return $"zone_{worldId}_{ward}_{territoryId}";
+                return $"zone_xcs1_{worldId}_{ward}_{territoryId}";
             }
             catch
             {
-                return $"zone_0_-1_{_clientState.TerritoryType}";
+                return $"zone_xcs1_0_-1_{_clientState.TerritoryType}";
             }
         }
 
@@ -4826,7 +4700,7 @@ namespace XivMediaPlayer
                 return;
             }
 
-            _pluginLog.Warning(e.Exception, $"[Media Player] Media error: {errorMsg}");
+            _pluginLog.Warning(e.Exception, $"[同看] Media error: {errorMsg}");
 
             if (!errorMsg.Contains("demux", StringComparison.OrdinalIgnoreCase))
             {
@@ -4836,20 +4710,20 @@ namespace XivMediaPlayer
             if ((DateTime.UtcNow - _lastMediaErrorTime).TotalMilliseconds < 500)
             {
                 // Group errors that occur within 500ms into a single "error event"
-                _pluginLog.Warning(e.Exception, $"[Media Player] Media error occurred. (grouped)");
+                _pluginLog.Warning(e.Exception, $"[同看] Media error occurred. (grouped)");
                 return;
             }
 
             _lastMediaErrorTime = DateTime.UtcNow;
             _mediaErrorCount++;
-            _pluginLog.Warning(e.Exception, $"[Media Player] Media error occurred. Error count: {_mediaErrorCount}");
+            _pluginLog.Warning(e.Exception, $"[同看] Media error occurred. Error count: {_mediaErrorCount}");
             if (_mediaErrorCount < 5)
             {
                 RequestRefreshCurrentMedia();
             }
             else if (_mediaErrorCount == 5)
             {
-                PrintErrorChat("[Media Player] Failed to play media after multiple attempts.");
+                PrintErrorChat("[同看] Failed to play media after multiple attempts.");
                 EnqueueFrameworkAction(() =>
                 {
                     _mediaManager?.StopStream();
@@ -4898,6 +4772,7 @@ namespace XivMediaPlayer
         /// </summary>
         private void MuteBgm()
         {
+            if (!_config.MuteGameMusic) return;
             try
             {
                 _gameConfig.TryGet(SystemConfigOption.IsSndBgm, out bool wasMuted);
@@ -4909,14 +4784,14 @@ namespace XivMediaPlayer
             }
             catch (Exception e)
             {
-                _pluginLog.Warning(e, "[Media Player] Failed to mute BGM");
+                _pluginLog.Warning(e, "[同看] Failed to mute BGM");
             }
         }
 
         /// <summary>
         /// Restores BGM if we were the ones who muted it.
         /// </summary>
-        private void RestoreBgm()
+        internal void RestoreBgm()
         {
             try
             {
@@ -4928,7 +4803,7 @@ namespace XivMediaPlayer
             }
             catch (Exception e)
             {
-                _pluginLog.Warning(e, "[Media Player] Failed to restore BGM");
+                _pluginLog.Warning(e, "[同看] Failed to restore BGM");
             }
         }
 
@@ -4953,7 +4828,7 @@ namespace XivMediaPlayer
             }
             catch (Exception e)
             {
-                _pluginLog.Warning(e, "[Media Player] Failed to fix Windows volume");
+                _pluginLog.Warning(e, "[同看] Failed to fix Windows volume");
             }
         }
 
@@ -5046,7 +4921,7 @@ namespace XivMediaPlayer
             DisableOrphanWorldScreen();
             var roomTvsToRender = GetRoomTvsForPrimaryLocation();
             var roomBannersToRender = new List<Networking.Models.BannerPlacement>();
-            bool shouldRenderWorldVideo = _worldRenderer != null && _clientState.IsLoggedIn
+            bool shouldRenderWorldVideo = (!Shared || !Circle.SimpleDisplay) && _worldRenderer != null && _clientState.IsLoggedIn
                 && (roomTvsToRender.Count > 0 || roomBannersToRender.Count > 0);
 
             // World-space video rendering
@@ -5336,7 +5211,7 @@ namespace XivMediaPlayer
                                                 if(MediaPlayerCore.MediaObject.IsDisabledSource(clip))return;
                                                 if(Shared){Circle.Submit(clip);return;}
                                                 _mediaQueue.Enqueue(clip);
-                                                PrintVerboseFormat("[Media Player] Queued ({0}): {1}", _mediaQueue.Count, clip);
+                                                PrintVerboseFormat("[同看] Queued ({0}): {1}", _mediaQueue.Count, clip);
                                                 if (_mediaManager?.ActiveStream == null || _mediaManager.ActiveStream.PlaybackState == NAudio.Wave.PlaybackState.Stopped)
                                                 {
                                                     if (_playerObject != null) PlayRouted(_mediaQueue.Dequeue(), CurrentAudioSource);
@@ -5348,7 +5223,7 @@ namespace XivMediaPlayer
                                         }
                                         else
                                         {
-                                            EnqueueFrameworkAction(() => PrintErrorChat("[Media Player] Failed to read clipboard or clipboard was empty."));
+                                            EnqueueFrameworkAction(() => PrintErrorChat("[同看] Failed to read clipboard or clipboard was empty."));
                                         }
                                     });
                                     thread.SetApartmentState(ApartmentState.STA);
@@ -5409,9 +5284,9 @@ namespace XivMediaPlayer
                                     _config.LoopEnabled = !_config.LoopEnabled;
                                     _config.Save();
                                     if (_config.LoopEnabled)
-                                        PrintChat("[Media Player] Loop: ON");
+                                        PrintChat("[同看] Loop: ON");
                                     else
-                                        PrintChat("[Media Player] Loop: OFF");
+                                        PrintChat("[同看] Loop: OFF");
                                 }
                                 // Shuffle (0.68 - 0.72)
                                 else if (uv.X >= 0.68f && uv.X <= 0.72f)
@@ -5419,9 +5294,9 @@ namespace XivMediaPlayer
                                     _config.ShuffleEnabled = !_config.ShuffleEnabled;
                                     _config.Save();
                                     if (_config.ShuffleEnabled)
-                                        PrintChat("[Media Player] Shuffle: ON");
+                                        PrintChat("[同看] Shuffle: ON");
                                     else
-                                        PrintChat("[Media Player] Shuffle: OFF");
+                                        PrintChat("[同看] Shuffle: OFF");
                                 }
                                 // Refresh (0.74 - 0.78)
                                 else if (uv.X >= 0.74f && uv.X <= 0.78f)
@@ -5438,7 +5313,7 @@ namespace XivMediaPlayer
                                 {
                                     if (_playerObject != null)
                                     {
-                                        PrintVerbose("[Media Player] Reading clipboard...");
+                                        PrintVerbose("[同看] Reading clipboard...");
                                         Thread thread = new Thread(() =>
                                         {
                                             string clip = "";
@@ -5451,13 +5326,13 @@ namespace XivMediaPlayer
                                             {
                                                 EnqueueFrameworkAction(() =>
                                                 {
-                                                    PrintVerbose("[Media Player] Loading URL from clipboard...");
+                                                    PrintVerbose("[同看] Loading URL from clipboard...");
                                                     PlayRouted(clip, CurrentAudioSource);
                                                 });
                                             }
                                             else
                                             {
-                                                EnqueueFrameworkAction(() => PrintErrorChat("[Media Player] Failed to read clipboard or clipboard was empty."));
+                                                EnqueueFrameworkAction(() => PrintErrorChat("[同看] Failed to read clipboard or clipboard was empty."));
                                             }
                                         });
                                         thread.SetApartmentState(ApartmentState.STA);
@@ -5504,14 +5379,14 @@ namespace XivMediaPlayer
                                     try {
                                         Uri uri = new Uri(url);
                                         domain = uri.Host;
-                                        PrintChat("[Media Player] Opening DMCA Information...");
+                                        PrintChat("[同看] Opening DMCA Information...");
                                     } catch { }
                                     
                                     string dmcaText = FormatDmcaClipboardText(url, domain);
                                     ImGui.SetClipboardText(dmcaText);
-                                    PrintChat("[Media Player] DMCA contact info and URL copied to clipboard.");
+                                    PrintChat("[同看] DMCA contact info and URL copied to clipboard.");
                                 } else {
-                                    PrintErrorChat("[Media Player] No active media URL to copy.");
+                                    PrintErrorChat("[同看] No active media URL to copy.");
                                 }
                             }
                             else if (_isHistoryMenuOpen)
@@ -6117,11 +5992,11 @@ namespace XivMediaPlayer
                     {
                         _worldRenderer.MoveBy(new System.Numerics.Vector3(mx, my, mz));
                         var pos = _worldRenderer.Transform.Position;
-                        PrintChatFormat("[Media Player] Screen moved to ({0:F1}, {1:F1}, {2:F1})", pos.X, pos.Y, pos.Z);
+                        PrintChatFormat("[同看] Screen moved to ({0:F1}, {1:F1}, {2:F1})", pos.X, pos.Y, pos.Z);
                     }
                     else
                     {
-                        PrintErrorChat("[Media Player] Usage: /media screen move <x> <y> <z>");
+                        PrintErrorChat("[同看] Usage: /circle screen move <x> <y> <z>");
                     }
                     break;
 
@@ -6130,11 +6005,11 @@ namespace XivMediaPlayer
                     {
                         float pitch = args.Length >= 4 && float.TryParse(args[3], out float p) ? p : 0;
                         _worldRenderer.SetRotation(yaw, pitch);
-                        PrintChatFormat("[Media Player] Screen rotation: yaw={0:F0}° pitch={1:F0}°", yaw, pitch);
+                        PrintChatFormat("[同看] Screen rotation: yaw={0:F0}° pitch={1:F0}°", yaw, pitch);
                     }
                     else
                     {
-                        PrintErrorChat("[Media Player] Usage: /media screen rotate <yaw> [pitch]");
+                        PrintErrorChat("[同看] Usage: /circle screen rotate <yaw> [pitch]");
                     }
                     break;
 
@@ -6144,17 +6019,17 @@ namespace XivMediaPlayer
                       float.TryParse(args[3], out float sh))
                     {
                         _worldRenderer.SetScale(sw, sh);
-                        PrintChatFormat("[Media Player] Screen size: {0:F1} x {1:F1} world units", sw, sh);
+                        PrintChatFormat("[同看] Screen size: {0:F1} x {1:F1} world units", sw, sh);
                     }
                     else
                     {
-                        PrintErrorChat("[Media Player] Usage: /media screen scale <width> <height>");
+                        PrintErrorChat("[同看] Usage: /circle screen scale <width> <height>");
                     }
                     break;
 
                 case "reset":
                     _worldRenderer.Reset();
-                    PrintChat("[Media Player] Screen returned to overlay mode.");
+                    PrintChat("[同看] Screen returned to overlay mode.");
                     break;
 
                 case "save":
@@ -6162,11 +6037,11 @@ namespace XivMediaPlayer
                     SaveScreenForCurrentLocation();
                     _config.Save();
                     var locKey = GetLocationKey();
-                    PrintChatFormat("[Media Player] Screen placement saved for {0}.", locKey);
+                    PrintChatFormat("[同看] Screen placement saved for {0}.", locKey);
                     break;
 
                 default:
-                    PrintErrorChatFormat("[Media Player] Unknown screen command: {0}", args[1]);
+                    PrintErrorChatFormat("[同看] Unknown screen command: {0}", args[1]);
                     break;
             }
         }
@@ -6193,11 +6068,11 @@ namespace XivMediaPlayer
                 
                 var screenPos = camPos - forward * 5.0f;
                 _worldRenderer.PlaceAt(screenPos, camPos);
-                PrintChatFormat("[Media Player] Screen placed at ({0:F1}, {1:F1}, {2:F1})", screenPos.X, screenPos.Y, screenPos.Z);
+                PrintChatFormat("[同看] Screen placed at ({0:F1}, {1:F1}, {2:F1})", screenPos.X, screenPos.Y, screenPos.Z);
             }
             else
             {
-                PrintErrorChat("[Media Player] Camera not available.");
+                PrintErrorChat("[同看] Camera not available.");
             }
         }
         #region Playback Controls
@@ -6213,14 +6088,14 @@ namespace XivMediaPlayer
                 if ((DateTime.UtcNow - _lastDrmWarningTime).TotalSeconds >= 5)
                 {
                     _lastDrmWarningTime = DateTime.UtcNow;
-                    EnqueueFrameworkAction(() => PrintErrorChat("[Media Player] Media is DRM protected and cannot be played."));
+                    EnqueueFrameworkAction(() => PrintErrorChat("[同看] Media is DRM protected and cannot be played."));
                 }
                 return true;
             }
 
             if (errorStr.Contains("Sign in to confirm", StringComparison.OrdinalIgnoreCase))
             {
-                EnqueueFrameworkAction(() => PrintErrorChat("[Media Player] YouTube blocked the request (bot check). Please configure cookies via VRCVideoCacher or cookies.txt to play YouTube videos!"));
+                EnqueueFrameworkAction(() => PrintErrorChat("[同看] YouTube blocked the request (bot check). Please configure cookies via VRCVideoCacher or cookies.txt to play YouTube videos!"));
                 return true;
             }
 
@@ -6230,7 +6105,7 @@ namespace XivMediaPlayer
                     || errorStr.Contains("Only images are available", StringComparison.OrdinalIgnoreCase)
                     || errorStr.Contains("SABR", StringComparison.OrdinalIgnoreCase)))
             {
-                EnqueueFrameworkAction(() => PrintErrorChat("[Media Player] YouTube playback failed. Check cookies in settings (VRCVideoCacher), or re-enable \"YouTube SABR mode\" if you turned it off."));
+                EnqueueFrameworkAction(() => PrintErrorChat("[同看] YouTube playback failed. Check cookies in settings (VRCVideoCacher), or re-enable \"YouTube SABR mode\" if you turned it off."));
                 return true;
             }
 
@@ -6253,14 +6128,14 @@ namespace XivMediaPlayer
                 if ((DateTime.UtcNow - _lastDrmWarningTime).TotalSeconds >= 5)
                 {
                     _lastDrmWarningTime = DateTime.UtcNow;
-                    EnqueueFrameworkAction(() => PrintErrorChat("[Media Player] Media is DRM protected and cannot be played."));
+                    EnqueueFrameworkAction(() => PrintErrorChat("[同看] Media is DRM protected and cannot be played."));
                 }
                 return true;
             }
 
             if (errorStr.Contains("Sign in to confirm", StringComparison.OrdinalIgnoreCase))
             {
-                EnqueueFrameworkAction(() => PrintErrorChat("[Media Player] YouTube blocked the request (bot check). Please configure cookies via VRCVideoCacher or cookies.txt to play YouTube videos!"));
+                EnqueueFrameworkAction(() => PrintErrorChat("[同看] YouTube blocked the request (bot check). Please configure cookies via VRCVideoCacher or cookies.txt to play YouTube videos!"));
                 return true;
             }
 
@@ -6270,7 +6145,7 @@ namespace XivMediaPlayer
                     || errorStr.Contains("Only images are available", StringComparison.OrdinalIgnoreCase)
                     || errorStr.Contains("SABR", StringComparison.OrdinalIgnoreCase)))
             {
-                EnqueueFrameworkAction(() => PrintErrorChat("[Media Player] YouTube playback failed. Check cookies in settings (VRCVideoCacher), or re-enable \"YouTube SABR mode\" if you turned it off."));
+                EnqueueFrameworkAction(() => PrintErrorChat("[同看] YouTube playback failed. Check cookies in settings (VRCVideoCacher), or re-enable \"YouTube SABR mode\" if you turned it off."));
                 return true;
             }
 
@@ -6519,7 +6394,7 @@ namespace XivMediaPlayer
                 return;
             }
 
-            PrintVerbose("[Media Player] Stopping media and clearing queue...");
+            PrintVerbose("[同看] Stopping media and clearing queue...");
             _mediaManager?.StopStream();
             _mediaQueue.Clear();
             ResetStreamValues(true);
@@ -6623,7 +6498,7 @@ namespace XivMediaPlayer
                 nextUrl = _mediaQueue.Dequeue();
             }
 
-            PrintVerboseFormat("[Media Player] Playing next: {0}", nextUrl);
+            PrintVerboseFormat("[同看] Playing next: {0}", nextUrl);
             PlayRouted(nextUrl, CurrentAudioSource);
         }
 
@@ -6650,7 +6525,7 @@ namespace XivMediaPlayer
             }
 
             string prevUrl = _mediaHistory.Pop();
-            PrintVerboseFormat("[Media Player] Playing previous: {0}", prevUrl);
+            PrintVerboseFormat("[同看] Playing previous: {0}", prevUrl);
             PlayRouted(prevUrl, CurrentAudioSource);
         }
 
@@ -6710,7 +6585,7 @@ namespace XivMediaPlayer
             var activeStream = _mediaManager?.ActiveStream;
             int currentTimeMs = (!_lastStreamIsLive && activeStream != null) ? (int)activeStream.Time : 0;
 
-            PrintVerbose("[Media Player] Refreshing media...");
+            PrintVerbose("[同看] Refreshing media...");
             _mediaManager?.StopStream();
             
             if (YtDlpManager.IsUrlSupported(_lastStreamURL) && _ytDlpManager.IsAvailable())
@@ -6746,7 +6621,7 @@ namespace XivMediaPlayer
 
         private void DoKillAndRestart()
         {
-            PrintVerbose("[Media Player] Killing media pipeline and restarting...");
+            PrintVerbose("[同看] Killing media pipeline and restarting...");
 
             // Save what we were playing
             string savedUrl = _lastStreamURL;
@@ -6767,20 +6642,20 @@ namespace XivMediaPlayer
             }
             catch (Exception e)
             {
-                _pluginLog.Warning(e, "[Media Player] Failed to reinitialize MediaManager during kill.");
-                PrintErrorChat("[Media Player] Failed to restart media pipeline.");
+                _pluginLog.Warning(e, "[同看] Failed to reinitialize MediaManager during kill.");
+                PrintErrorChat("[同看] Failed to restart media pipeline.");
                 return;
             }
 
             // Resume playback
             if (!string.IsNullOrEmpty(savedUrl) && _playerObject != null)
             {
-                PrintVerbose("[Media Player] Resuming playback...");
+                PrintVerbose("[同看] Resuming playback...");
                 PlayRouted(savedUrl, CurrentAudioSource, savedTimeMs);
             }
             else
             {
-                PrintVerbose("[Media Player] Media pipeline restarted.");
+                PrintVerbose("[同看] Media pipeline restarted.");
             }
         }
 
@@ -6842,7 +6717,6 @@ namespace XivMediaPlayer
             _pluginInterface.UiBuilder.Draw -= OnDraw;
             _pluginInterface.UiBuilder.OpenConfigUi -= OnOpenConfig;
 
-            _commandManager.RemoveHandler("/media");
 
             while (_frameworkActions.TryDequeue(out _)) { }
             _videoWindow.MarkDisposed();

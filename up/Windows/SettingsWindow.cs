@@ -16,7 +16,7 @@ namespace XivMediaPlayer.Windows
         private DateTime _lastDiagnosticEligibilityRefreshUtc = DateTime.MinValue;
 
         public SettingsWindow(Plugin plugin, Action onVolumeFix = null) :
-          base("Media Player Settings", ImGuiWindowFlags.NoCollapse, false)
+          base("同看 · 播放器设置###XivCircleSettingsWindow", ImGuiWindowFlags.NoCollapse, false)
         {
             _plugin = plugin;
             _onVolumeFix = onVolumeFix;
@@ -28,7 +28,7 @@ namespace XivMediaPlayer.Windows
 
         public override void Draw()
         {
-            WindowName = Localize("Media Player Settings");
+            WindowName = Localize("同看 · 播放器设置###XivCircleSettingsWindow");
             _ = _plugin.TranslationRevision;
 
             if (ImGui.BeginTabBar("MediaPlayerSettingsTabs"))
@@ -66,78 +66,8 @@ namespace XivMediaPlayer.Windows
             DrawAboutSection();
         }
 
-        private void DrawTranslationStatus(int langIdx)
-        {
-            if (langIdx == (int)LanguageEnum.English)
-            {
-                ImGui.TextColored(new Vector4(0.6f, 0.6f, 0.6f, 1f), Localize("English selected — no online translation needed."));
-                return;
-            }
-
-            int cached = Translator.GetCachedCount((LanguageEnum)langIdx);
-            if (!string.IsNullOrWhiteSpace(Translator.LastErrorMessage))
-            {
-                ImGui.TextColored(new Vector4(1f, 0.35f, 0.35f, 1f),
-                  _plugin.Config.DevMode
-                    ? string.Format(Localize("Translation server unreachable. UI stays in English until {0} responds."), Translator.ServerUrlDisplay)
-                    : Localize("Translation server unreachable. UI stays in English until the translation service responds."));
-                ImGui.TextWrapped(Translator.LastErrorMessage);
-            }
-            else if (Translator.ServerRespondedSuccessfully || cached > 0)
-            {
-                ImGui.TextColored(new Vector4(0.4f, 1f, 0.5f, 1f),
-                  string.Format(Localize("{0} strings cached. New text appears as it is translated."), cached));
-                if (Translator.PendingRequestCount > 0)
-                {
-                    ImGui.TextColored(new Vector4(1f, 0.85f, 0.3f, 1f),
-                      string.Format(Localize("Fetching translations... ({0} in progress)"), Translator.PendingRequestCount));
-                }
-            }
-            else
-            {
-                ImGui.TextColored(new Vector4(1f, 0.85f, 0.3f, 1f), Localize("Contacting translation server..."));
-            }
-        }
-
         private void DrawGeneralTab()
         {
-            ImGui.TextColored(new Vector4(0.7f, 0.9f, 1.0f, 1.0f), Localize("Language"));
-            ImGui.Separator();
-
-            int langIdx = Math.Clamp(_plugin.Config.UiLanguage, 0, Translator.LanguageStringsDisplay.Length - 1);
-            if (ImGui.Combo(Localize("Interface Language"), ref langIdx, Translator.LanguageStringsDisplay, Translator.LanguageStringsDisplay.Length))
-            {
-                _plugin.Config.UiLanguage = langIdx;
-                _plugin.Config.Save();
-                _plugin.ApplyUiLanguageFromConfig();
-            }
-            if (ImGui.IsItemHovered())
-            {
-                ImGui.SetTooltip(Localize("Choose the language for plugin menus and controls. Translations are fetched online and cached locally."));
-            }
-
-            DrawTranslationStatus(langIdx);
-
-            if (_plugin.Config.DevMode)
-            {
-                ImGui.Spacing();
-                ImGui.TextColored(new Vector4(0.7f, 0.9f, 1.0f, 1.0f), Localize("Developer"));
-                ImGui.Separator();
-
-                string translationServerUrl = _plugin.Config.TranslationServerUrl ?? Configuration.DefaultTranslationServerUrl;
-                if (ImGui.InputText(Localize("Translation Server URL"), ref translationServerUrl, 256))
-                {
-                    _plugin.Config.TranslationServerUrl = translationServerUrl;
-                    _plugin.Config.Save();
-                    _plugin.ApplyUiLanguageFromConfig();
-                }
-                if (ImGui.IsItemHovered())
-                {
-                    ImGui.SetTooltip(Localize("Override the RoleplayingQuestCore-compatible translation proxy (e.g. local loopback or LAN IP)."));
-                }
-            }
-
-            ImGui.Spacing();
             ImGui.TextColored(new Vector4(0.7f, 0.9f, 1.0f, 1.0f), Localize("Audio"));
             ImGui.Separator();
 
@@ -157,6 +87,13 @@ namespace XivMediaPlayer.Windows
                 _onVolumeFix.Invoke();
             }
 
+            bool muteMusic = _plugin.Config.MuteGameMusic;
+            if (ImGui.Checkbox("播放时自动静音游戏背景音乐（影响整个游戏）", ref muteMusic))
+            {
+                _plugin.Config.MuteGameMusic = muteMusic;
+                if (!muteMusic) _plugin.RestoreBgm();
+                _plugin.Config.Save();
+            }
             bool spatialAudio = _plugin.Config.SpatialAudioEnabled;
             if (ImGui.Checkbox(Localize("Enable 3D Spatial Audio"), ref spatialAudio))
             {
@@ -345,33 +282,7 @@ namespace XivMediaPlayer.Windows
             {
                 ImGui.Spacing();
                 ImGui.TextColored(new Vector4(1f, 0.3f, 0.3f, 1f), Localize("Warning: No cookies.txt found!"));
-                ImGui.TextWrapped(Localize("YouTube now heavily blocks players without cookies. To fix this, install the VRCVideoCacher extension in your browser to sync cookie data locally."));
-
-                if (ImGui.Button(Localize("Chrome/Edge/Brave Extension")))
-                {
-                    try
-                    {
-                        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
-                        {
-                            FileName = "https://chromewebstore.google.com/detail/vrcvideocacher-cookies-ex/kfgelknbegappcajiflgfbjbdpbpokge",
-                            UseShellExecute = true
-                        });
-                    }
-                    catch { }
-                }
-                ImGui.SameLine();
-                if (ImGui.Button(Localize("Firefox Extension")))
-                {
-                    try
-                    {
-                        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
-                        {
-                            FileName = "https://addons.mozilla.org/en-US/firefox/addon/vrcvideocachercookiesexporter/",
-                            UseShellExecute = true
-                        });
-                    }
-                    catch { }
-                }
+                ImGui.TextWrapped("如需登录 YouTube，可将自己的 cookies.txt 放在同看插件的 yt-dlp.exe 旁。请勿分享此文件。");
             }
         }
 
@@ -401,7 +312,7 @@ namespace XivMediaPlayer.Windows
             if (yt.IsYouTubeSetupRunning)
             {
                 ImGui.Spacing();
-                ImGui.TextWrapped(Localize("Setting up... This can take 1–2 minutes. If Windows asks to allow internet access, click Allow."));
+                ImGui.TextWrapped(Localize("正在设置，可能需要一到两分钟。若 Windows 提示是否允许联网，请选择允许。"));
             }
             else if (ImGui.Button(Localize("Fix YouTube setup")))
             {
@@ -457,18 +368,6 @@ namespace XivMediaPlayer.Windows
             if (ImGui.IsItemHovered())
             {
                 ImGui.SetTooltip(Localize("Shows playback progress in chat (now playing, loading, queue, etc.). Normally the TV screen shows this instead."));
-            }
-
-            bool devMode = _plugin.Config.DevMode;
-            if (ImGui.Checkbox(Localize("Developer Mode"), ref devMode))
-            {
-                _plugin.Config.DevMode = devMode;
-                _plugin.Config.Save();
-                _plugin.ApplyUiLanguageFromConfig();
-            }
-            if (ImGui.IsItemHovered())
-            {
-                ImGui.SetTooltip(Localize("Shows developer-only settings such as the translation server URL override."));
             }
 
             ImGui.Spacing();
