@@ -1,0 +1,37 @@
+name: Release Studio 0.3.3
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-033.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'MomijiOXO/FF14_XivCircleStudio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify archives, import source and test
+        run: |
+          set -euo pipefail
+          sha256sum -c <<'CHECK'
+          ba5ce2a8c92d513865f1dec9113b0f9c34e7ff60c2027ddc9381045e6cdac50f  XivCircleStudio-0.3.3-source.zip
+          fa297b121dbe1677ec30e23e02854943c980f814f8cd156ae9bb3239639928f7  XivCircleStudio-0.3.3.zip
+          CHECK
+          unzip -oq XivCircleStudio-0.3.3-source.zip
+          unzip -p XivCircleStudio-0.3.3.zip XivCircleStudio.json | jq -e '.AssemblyVersion=="0.3.3.0"'
+          jq -e '.[0].AssemblyVersion=="0.3.3.0"' repo.json
+          python3 -B server/test_isolation.py
+          python3 -B server/test_session.py
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git rm --cached XivCircleStudio-0.3.3.zip XivCircleStudio-0.3.3-source.zip
+          git add README.md core up src server test_pair.py repo.json
+          git commit -m 'Isolate Studio rooms and commands, reconcile screens and ship Chinese settings'
+          git push origin HEAD:main
+      - name: Publish verified assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v0.3.3 XivCircleStudio-0.3.3.zip XivCircleStudio-0.3.3-source.zip --target "$(git rev-parse HEAD)" --title 'XivCircle Studio 0.3.3' --notes '同看与 XivMediaPlayer 分开管理屏幕、命令和队列。请同看成员一起更新，用 /circle screen 重新放置屏幕。原版保留 /media。同看设置固定为简体中文，输入 /circle settings 打开。修复已删除屏幕残留，增加简易显示。'
