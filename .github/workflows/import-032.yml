@@ -1,0 +1,52 @@
+name: Import XivCircle Studio 0.3.2
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/import-032.yml']
+permissions:
+  contents: write
+jobs:
+  import:
+    if: github.repository == 'MomijiOXO/FF14_XivCircleStudio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Import verified public source and prepare the release
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e src && test ! -e repo.json || exit 1
+          base=https://raw.githubusercontent.com/MomijiOXO/FF14_ModTranslater/3d41cacffbcaff2670b92d3b32f2c4fac3097847
+          for f in XivCircleStudio-0.3.2-source.zip XivCircleStudio-0.3.2.zip repo.json; do
+            curl --retry 3 -fsSL "$base/$f" -o "$RUNNER_TEMP/$f"
+          done
+          (cd "$RUNNER_TEMP" && sha256sum -c <<'CHECK'
+          472d3238c9f6647341625c954f6221bf6537d10ab3a020c452a08e9cdb502a59  XivCircleStudio-0.3.2-source.zip
+          fd33cdeddcf5683cd5d1c8fb78a45f6c5d7f24e1093889b9394a9411c5e21d27  XivCircleStudio-0.3.2.zip
+          30b58692b382b5e1ad360bd897faf56a478148ac3dd1a1821d3193961bcfec70  repo.json
+          CHECK
+          )
+          unzip -qo "$RUNNER_TEMP/XivCircleStudio-0.3.2-source.zip"
+          sed -i 's|完整源码见本仓库的 XivCircleStudio-0.3.2-source.zip。|客户端源码位于 src、up 和 core 目录，同看服务位于 server 目录。|;s|https://raw.githubusercontent.com/MomijiOXO/FF14_ModTranslater/main/repo.json|https://momijioxo.github.io/plugins/all|' README.md
+          printf '\n## 独立发布\n\n[Releases](https://github.com/MomijiOXO/FF14_XivCircleStudio/releases) 提供卫月安装包。仅订阅同看插件可使用 https://raw.githubusercontent.com/MomijiOXO/FF14_XivCircleStudio/main/repo.json 。两个订阅地址任选其一。\n' >> README.md
+          printf 'bin/\nobj/\n__pycache__/\n*.user\n*.log\n' > .gitignore
+          repo="https://github.com/$GITHUB_REPOSITORY"
+          jq --arg repo "$repo" --arg url "$repo/releases/download/v0.3.2/XivCircleStudio-0.3.2.zip" '[.[] | select(.InternalName=="XivCircleStudio") | .RepoUrl=$repo | .DownloadLinkInstall=$url | .DownloadLinkTesting=$url | .DownloadLinkUpdate=$url]' "$RUNNER_TEMP/repo.json" > repo.json
+          jq -e 'length==1 and .[0].AssemblyVersion=="0.3.2.0"' repo.json
+          jq --arg repo "$repo" '.RepoUrl=$repo' src/XivCircle.json > "$RUNNER_TEMP/manifest.json"
+          cp "$RUNNER_TEMP/manifest.json" src/XivCircle.json
+          mkdir "$RUNNER_TEMP/package"
+          unzip -q "$RUNNER_TEMP/XivCircleStudio-0.3.2.zip" -d "$RUNNER_TEMP/package"
+          cp README.md "$RUNNER_TEMP/package/"
+          (cd "$RUNNER_TEMP/package" && jq --arg repo "$repo" '.RepoUrl=$repo' XivCircleStudio.json > new.json && mv new.json XivCircleStudio.json && zip -q ../XivCircleStudio-0.3.2.zip XivCircleStudio.json README.md)
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add .gitignore README.md LICENSE src up core server build.ps1 Prepare-Studio.ps1 test_pair.py test_bridge.cs repo.json
+          git commit -m 'Import XivCircle Studio 0.3.2 source, server, tests and independent feed'
+          git push origin HEAD:main
+      - name: Publish 0.3.2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v0.3.2 "$RUNNER_TEMP/XivCircleStudio-0.3.2.zip" --target "$(git rev-parse HEAD)" --title 'XivCircle Studio 0.3.2' --notes '同看插件独立发布。已安装 0.3.2 的用户无需重装。卫月订阅 https://momijioxo.github.io/plugins/all'
