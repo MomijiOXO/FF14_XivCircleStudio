@@ -24,11 +24,12 @@ using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Bindings.ImGui;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using MediaPlayerCore.Compositing;
-[assembly:System.Reflection.AssemblyVersion("0.3.5.0")]
+[assembly:System.Reflection.AssemblyVersion("0.3.6.0")]
 namespace XivCircle;
 [Serializable] public class Settings:IPluginConfiguration {
  public int Version{get;set;}=1;
  public string Server{get;set;}="";
+ public string ResumeMode{get;set;}="circle"; // Legacy profiles only stored Server.
  public int Volume{get;set;}=45;
  public bool CorrectDrift=true;
 }
@@ -149,7 +150,7 @@ public class Controller:IDisposable {
  readonly Queue<ActionItem> todo=new();
  static long Now=>Environment.TickCount64;
  string address,root="",key="",input="",status="",error="",editId="",loadError="";
- bool open=true,preview=true,reported,manual,dragging;
+ bool open=false,preview=true,reported,manual,dragging;
  long poll,received,sample,lastSeek,frameAt,startAt;
  int volume;
  Video video;
@@ -161,6 +162,7 @@ public class Controller:IDisposable {
  public Controller(IDalamudPluginInterface pi,ICommandManager commands,IClientState client,IObjectTable objects,IGameGui gui,ITextureProvider textures,XivMediaPlayer.Plugin parent){
     this.pi=pi;this.commands=commands;this.client=client;this.objects=objects;this.gui=gui;this.textures=textures;
     host=parent;cfg=host.Config.Circle??=new Settings();address=cfg.Server??"";volume=cfg.Volume;
+    if(cfg.ResumeMode=="circle")root=host.Config.ServerUrl;
     ownsCommand=commands.AddHandler("/circle",new CommandInfo((_,args)=>{
         var action=args.Trim();
         if(action.Length==0)open=!open;
@@ -168,6 +170,12 @@ public class Controller:IDisposable {
         else host.StudioMenu(action);
     }){HelpMessage="打开或隐藏同看控制台"});
     pi.UiBuilder.Draw+=Draw;pi.UiBuilder.OpenMainUi+=Show;
+ }
+ internal static string ResumeAddress(Settings settings){
+    var a=(settings.Server??"").Trim().TrimEnd('/');
+    if(settings.ResumeMode is not ("circle" or "classic") || !Link(a))return "";
+    var uri=new Uri(a);
+    return uri.Host!="" && uri.Query=="" && uri.Fragment=="" ? a : "";
  }
  internal bool Connected=>root!="";
  internal long Position=>Target();
@@ -241,7 +249,7 @@ public class Controller:IDisposable {
  }
  long Target()=>state==null?0:state.Pos+(state.Phase=="playing"?Math.Max(0,Now-startAt):0);
  void Tick(){
-    if(root=="")return;
+    if(root==""||!host.RuntimeReady||!client.IsLoggedIn){if(key!="")Change("");return;}
     var loc=host.LocationKey??"";if(loc.StartsWith("zone_")&&!host.Config.EnableOutdoorPublicScreens)loc="";if(loc!=key)Change(loc);
     if(key=="")return;
     if(pending?.IsCompleted==true){
@@ -294,7 +302,7 @@ public class Controller:IDisposable {
  }
  string liveUrl="";
  void LocalPlay(string command){
-    Change("");root="";host.PrepareCircle();host.UseServer("");error="";
+    Change("");root="";host.PrepareCircle();cfg.ResumeMode="off";host.UseServer("");error="";
     host.StudioMenu(command);host.ShowVideo();
  }
  void Streams(){
@@ -317,25 +325,25 @@ public class Controller:IDisposable {
     Streams();
     ImGui.Separator();
     if(root==""){
-       ImGui.TextWrapped("填写你信任的同步服务器地址。连接后会自动加载同地点成员提交的网页视频，不限制室外域名。");
+       ImGui.TextWrapped("填写你信任的同步服务器地址。连接后下次启动会自动重连并加载同地点成员提交的网页视频，不限制室外域名。");
        ImGui.InputText("服务器",ref address,256);
        if(ImGui.Button("连接同看")){
           string a=address.Trim().TrimEnd('/');
           if(!Link(a)||!Uri.TryCreate(a,UriKind.Absolute,out var u)||u.Query!=""||u.Fragment!="")error="请填写完整的 http 或 https 地址";
-          else{host.PrepareCircle();cfg.Server=root=address=a;host.UseServer(a);error="";}
+          else{host.PrepareCircle();cfg.ResumeMode="circle";cfg.Server=root=address=a;host.UseServer(a);error="";}
        }
        ImGui.SameLine();if(ImGui.Button("连接经典模式")){
            var a=address.Trim().TrimEnd('/');
-           if(Link(a)){address=cfg.Server=a;host.UseServer(a);error="";}else error="地址无效";
+           if(Link(a)&&new Uri(a).Query==""&&new Uri(a).Fragment==""){cfg.ResumeMode="classic";address=cfg.Server=a;host.UseServer(a);error="";}else error="地址无效";
        }
-       ImGui.SameLine();if(ImGui.Button("清除地址")){cfg.Server=address="";host.UseServer("");}
+       ImGui.SameLine();if(ImGui.Button("清除地址")){cfg.Server=address="";cfg.ResumeMode="off";host.UseServer("");}
     }else{
        ImGui.TextUnformatted(key==""?"等待进入游戏":key);ImGui.SameLine();
-       if(ImGui.Button("断开")){Change("");root="";host.PrepareCircle();host.UseServer("");return;}
+       if(ImGui.Button("断开")){Change("");root="";host.PrepareCircle();cfg.ResumeMode="off";host.UseServer("");return;}
     }
     if(!Connected && host.Config.ServerUrl!=""){
        ImGui.TextUnformatted("经典模式已连接");
-       ImGui.SameLine();if(ImGui.Button("断开经典同步"))host.UseServer("");
+       ImGui.SameLine();if(ImGui.Button("断开经典同步")){cfg.ResumeMode="off";host.UseServer("");}
     }
     if(error!="")ImGui.TextWrapped(error.Replace("%","%%"));
     if(state==null)return;

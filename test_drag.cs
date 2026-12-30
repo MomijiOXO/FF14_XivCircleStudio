@@ -31,3 +31,24 @@ foreach(var released in new[]{true,false}){
 }
 if(count!=2)throw new Exception("Duplicate or missed commit");
 Console.WriteLine("PASS continuous drag, normal and missed release, one commit per drag");
+var flags=BindingFlags.Static|BindingFlags.NonPublic;
+var hit=asm.GetType("XivMediaPlayer.Plugin").GetMethod("IsControlArea",flags);
+bool Control(float x,float y,bool menu=false)=>(bool)hit.Invoke(null,new object[]{x,y,menu});
+if(Control(.5f,.5f)||!Control(.65f,.9f)||!Control(.5f,.5f,true)||!Control(.4f,.96f))throw new Exception("control hit");
+var settings=asm.GetType("XivCircle.Settings");
+var cfg=Activator.CreateInstance(settings);
+var restore=asm.GetType("XivCircle.Controller").GetMethod("ResumeAddress",flags);
+string Address()=>(string)restore.Invoke(null,new[]{cfg});
+if(Address()!="")throw new Exception("default");
+var server=settings.GetProperty("Server");
+var mode=settings.GetProperty("ResumeMode");
+server.SetValue(cfg,"http://localhost:1234/");
+if(Address()!="http://localhost:1234")throw new Exception("legacy");
+mode.SetValue(cfg,"off");
+if(Address()!="")throw new Exception("disconnect");
+mode.SetValue(cfg,"classic");
+if(Address()!="http://localhost:1234")throw new Exception("classic");
+foreach(var bad in new[]{"","file:///abc","https://user@example.org","http://localhost/a?x=1"}){
+ server.SetValue(cfg,bad);if(Address()!="")throw new Exception("invalid server");
+}
+Console.WriteLine("PASS video controls and connection restore");

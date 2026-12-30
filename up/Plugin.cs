@@ -1,4 +1,4 @@
-﻿using Dalamud.Game.Config;
+using Dalamud.Game.Config;
 using Dalamud.Interface.Windowing;
 using Dalamud.IoC;
 using Dalamud.Plugin;
@@ -473,7 +473,7 @@ namespace XivMediaPlayer
                 ServerClient=new Networking.ServerClient(value,_pluginLog);
             }
             _lastServerSyncFetch=DateTime.MinValue;
-            _config.Save();
+            if (_config.SaveImmediate(out _) != ConfigSaveResult.Saved) MarkConfigDirty();
         }
         internal void PrepareCircle(){
             _currentResolutionId=Guid.NewGuid();
@@ -560,6 +560,11 @@ namespace XivMediaPlayer
         // Input tracking
         private bool _wasLeftMousePressed = false;
         private bool _clickStartedOnTv = false;
+        private bool _controlCaptureRequested;
+        internal static bool IsControlArea(float x, float y, bool menu) =>
+            menu || (y > 0.85f && y < 0.95f) ||
+            (y > 0.95f && y < 0.97f && x > 0.32f && x < 0.60f) ||
+            (y >= 0.04f && y <= 0.12f && ((x >= 0.02f && x <= 0.08f) || (x >= 0.92f && x <= 0.98f)));
         private DependencyManager _dependencyManager;
 
         public Plugin(
@@ -636,7 +641,7 @@ namespace XivMediaPlayer
                  ?? new Configuration();
             _config.Initialize(_pluginInterface, MarkConfigDirty);
             _config.Circle ??= new XivCircle.Settings();
-            _config.ServerUrl = ""; // Never auto-connect on plugin load
+            _config.ServerUrl = XivCircle.Controller.ResumeAddress(_config.Circle);
             if (_config.Migrate())
             {
                 MarkConfigDirty();
@@ -5144,30 +5149,23 @@ namespace XivMediaPlayer
                     else _placementCaptureRequested = false;
 
                     bool isOnTv = uv.X >= 0 && uv.X <= 1 && uv.Y >= 0 && uv.Y <= 1;
-                    if (isMouseClicked)
-                    {
-                        _clickStartedOnTv = isOnTv && !imguiWantsMouse && !screenPlacementEditing;
-                    }
-
-                    if (imguiWantsMouse)
-                    {
+                    // Leave the video surface to the game. Only capture genuine controls,
+                    // never alternating ImGui's current-frame output while a button is held.
+                    bool interactive = hasFocus && !screenPlacementEditing && !isRightMousePressed &&
+                        (!imguiWantsMouse || _controlCaptureRequested) &&
+                        !ImGui.IsWindowHovered(ImGuiHoveredFlags.AnyWindow) && !ImGui.IsAnyItemActive();
+                    bool overControl = interactive && isOnTv &&
+                        IsControlArea(uv.X, uv.Y, _isQueueMenuOpen || _isHistoryMenuOpen);
+                    if (!interactive || (!isLeftMousePressed && !isMouseReleased))
                         _clickStartedOnTv = false;
-                    }
+                    if (isMouseClicked) _clickStartedOnTv = overControl;
+                    _controlCaptureRequested = interactive && (isLeftMousePressed ? _clickStartedOnTv : overControl);
+                    if (_controlCaptureRequested) ImGui.SetNextFrameWantCaptureMouse(true);
 
-                    if (_clickStartedOnTv && isLeftMousePressed && !screenPlacementEditing && !imguiWantsMouse)
-                    {
-                        ImGui.GetIO().WantCaptureMouse = true;
-                    }
-
-                    if (isOnTv && !screenPlacementEditing && !imguiWantsMouse)
+                    if (isOnTv && interactive)
                     {
                         hoverUV = uv;
-                        float scroll = ImGui.GetIO().MouseWheel;
-                        if (Math.Abs(scroll) > 0.01f)
-                        {
-                            ImGui.GetIO().WantCaptureMouse = true;
-                        }
-                        
+
 
                         if (_currentStreamer != "Camera")
                         {
