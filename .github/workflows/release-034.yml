@@ -1,0 +1,37 @@
+name: Release Studio 0.3.4
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-034.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'MomijiOXO/FF14_XivCircleStudio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify, test and import Studio 0.3.4
+        run: |
+          set -euo pipefail
+          sha256sum -c <<'CHECK'
+          454d0010bd2bca060812f7a840760aa58068d620dfed2ae75155546ebc4aeef9  XivCircleStudio-0.3.4-source.zip
+          0ed61fb126b245332b8476b81259736f59bd9ae6112316bb3355573a00f7f2d3  XivCircleStudio-0.3.4.zip
+          CHECK
+          unzip -oq XivCircleStudio-0.3.4-source.zip
+          unzip -p XivCircleStudio-0.3.4.zip XivCircleStudio.json | jq -e '.AssemblyVersion=="0.3.4.0"'
+          jq -e '.[0].AssemblyVersion=="0.3.4.0"' repo.json
+          python3 -B server/test_isolation.py
+          python3 -B server/test_session.py
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git rm --cached XivCircleStudio-0.3.4.zip XivCircleStudio-0.3.4-source.zip
+          git add README.md up src test_drafts.cs test_screen_http.cs repo.json
+          git commit -m 'Submit new screens immediately and retain unconfirmed placements across empty polls'
+          git push origin HEAD:main
+      - name: Publish verified assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v0.3.4 XivCircleStudio-0.3.4.zip XivCircleStudio-0.3.4-source.zip --target "$(git rev-parse HEAD)" --title 'XivCircle Studio 0.3.4' --notes '修复勾选「在游戏世界中显示」后自动取消的问题。首次创建立即同步，空列表不会清掉待同步的屏幕。失败后可在当前区域点击「重试同步」。无需更换服务器或订阅。'
