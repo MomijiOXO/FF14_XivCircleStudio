@@ -71,6 +71,16 @@ namespace XivMediaPlayer.Windows
             ImGui.TextColored(new Vector4(0.7f, 0.9f, 1.0f, 1.0f), Localize("Audio"));
             ImGui.Separator();
 
+            var sound = _plugin.Config.Circle.Sound;
+            bool unified = sound.Unified;
+            if (ImGui.Checkbox("统一屏幕声音", ref unified))
+            {
+                sound.Unified = unified;
+                _plugin.Config.Save();
+            }
+            if (!unified)
+                ImGui.TextWrapped("在各屏幕底部点音量条调节，点喇叭静音或恢复。只影响自己。同一视频共用一个播放器，按最高音量播放。");
+
             float volume = _plugin.Config.LivestreamVolume;
             bool saveVolume=false;
             if (FineTune.Number(Localize("Stream Volume"), ref volume, 0f, 0f, 3f, "%.2f", 0.01f, ref saveVolume))

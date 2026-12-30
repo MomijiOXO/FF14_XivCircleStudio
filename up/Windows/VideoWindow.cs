@@ -194,7 +194,7 @@ namespace XivMediaPlayer.Windows {
         trueWidth = 0;
         trueHeight = 0;
       lock (_textureLock) {
-        if (_videoTexture != null && _videoTexture.ImGuiHandle != IntPtr.Zero) {
+        if (!_plugin.Shared && _videoTexture != null && _videoTexture.ImGuiHandle != IntPtr.Zero) {
             srv = _videoTexture.ImGuiHandle;
             width = _videoTexture.Width;
             height = _videoTexture.Height;

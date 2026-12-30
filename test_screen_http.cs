@@ -16,11 +16,21 @@ string Label(string method,string id)=>(string)profileType.GetMethod(method).Inv
 Dictionary<string,string> Values(string field)=>(Dictionary<string,string>)profileType.GetProperty(field).GetValue(profile);
 Values("Codes")[groupId]="ABCDEFGH2345";
 if(Label("GroupLabel",groupId)!="ABCDEFGH2345"||Label("MemberLabel",uid)!="bbbbbbbb")throw new Exception("Wrong defaults");
+profileType.GetProperty("All").SetValue(profile,true);
+profileType.GetProperty("Managed").SetValue(profile,"managed");
+profileType.GetProperty("Selected").SetValue(profile,"playing");
 Values("GroupNotes")[groupId]="周末";
 Values("MemberNotes")[uid]="朋友";
 Values("Codes")[groupId]="ZXCVBNMQ2345";
 profile=System.Text.Json.JsonSerializer.Deserialize(System.Text.Json.JsonSerializer.Serialize(profile,profileType),profileType);
 if(Label("GroupLabel",groupId)!="周末"||Label("MemberLabel",uid)!="朋友")throw new Exception("Lost local notes");
+if(!(bool)profileType.GetProperty("All").GetValue(profile)||
+    (string)profileType.GetProperty("Managed").GetValue(profile)!="managed"||
+    (string)profileType.GetProperty("Selected").GetValue(profile)!="playing")throw new Exception("Mixed scopes");
+var additional=asm.GetType("XivCircle.Controller").GetMethod("AdditionalScopes",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static);
+HashSet<string> Views(string focus)=>(HashSet<string>)additional.Invoke(null,new object[]{focus,new[]{"a","b","b","outsider"},new[]{"a","b","empty"}});
+if(!Views("").SetEquals(new[]{"a","b"})||!Views("a").SetEquals(new[]{"","b"}))throw new Exception("Visibility mismatch");
+Console.WriteLine("PASS independent management, viewing, all scopes, duplicate and unauthorized filters");
 Values("GroupNotes").Clear();
 Values("MemberNotes").Clear();
 if(Label("GroupLabel",groupId)!="ZXCVBNMQ2345"||Label("MemberLabel",uid)!="bbbbbbbb")throw new Exception("Reset failed");

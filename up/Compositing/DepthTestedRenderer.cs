@@ -1166,6 +1166,18 @@ float4 PS(VS_OUT input) : SV_TARGET {
          if (px > 0.1 && px < 0.9 && py > 0.1 && py < 0.9) color.rgb = float3(1, 1, 1);
       }
       
+      // Speaker beside the per-screen level. A red cross indicates local mute.
+      if (uv.y > 0.95 && uv.y < 0.975 && uv.x >= 0.28 && uv.x < 0.32) {
+         float2 speaker = (uv - float2(0.30,0.9625))*float2(1.7778,1.0);
+         float sx = speaker.x + 0.004;
+         float sy = abs(speaker.y);
+         if ((sx > -0.015 && sx < -0.006 && sy < 0.005) ||
+             (sx >= -0.006 && sx < 0.002 && sy < sx + 0.010)) color.rgb = float3(1,1,1);
+         if (Volume > 0.0 && sx > 0.006 && abs(length(float2(sx,sy))-0.011)<0.0018)
+             color.rgb = float3(1,1,1);
+         if (Volume <= 0.0 && sy < 0.007 && abs(abs(sx-0.012)-sy)<0.002)
+             color.rgb = float3(1,0.28,0.25);
+      }
       // Seek Bar & Volume Track
       if (uv.y > 0.90 && uv.y < 0.92 && uv.x > 0.32 && uv.x < 0.60) {
          float barProgress = (uv.x - 0.32) / 0.28;

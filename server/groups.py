@@ -25,6 +25,8 @@ CREATE INDEX IF NOT EXISTS mine ON clubs(owner);
 CREATE TABLE IF NOT EXISTS members(g TEXT REFERENCES clubs ON DELETE CASCADE, uid TEXT,
     nickname TEXT, rights INTEGER, PRIMARY KEY(g,uid));
 CREATE INDEX IF NOT EXISTS joined ON members(uid);
+CREATE TABLE IF NOT EXISTS identities(uid TEXT PRIMARY KEY, number TEXT UNIQUE NOT NULL);
+CREATE TABLE IF NOT EXISTS blocked(g TEXT REFERENCES clubs ON DELETE CASCADE, uid TEXT, PRIMARY KEY(g,uid));
 CREATE TABLE IF NOT EXISTS screens(g TEXT REFERENCES clubs ON DELETE CASCADE, loc TEXT,
     id TEXT, body TEXT, PRIMARY KEY(g,loc,id));
 """
@@ -42,6 +44,18 @@ class Groups:
         self.db=sqlite3.connect(path,check_same_thread=False)
         self.db.row_factory=sqlite3.Row
         self.db.executescript(SCHEMA)
+        with self.db:
+            for row in self.db.execute('SELECT DISTINCT uid FROM members').fetchall():
+                self.number(row[0])
+
+    def number(self,u):
+        row=self.one('SELECT number FROM identities WHERE uid=?',u)
+        if row:return row[0]
+        for _ in range(64):
+            number=str(10000000+secrets.randbelow(90000000))
+            if self.db.execute('INSERT OR IGNORE INTO identities VALUES(?,?)',(u,number)).rowcount:
+                return number
+        raise RuntimeError('Member number allocation failed')
 
     def one(self,sql,*args):
         return self.db.execute(sql,args).fetchone()
@@ -66,7 +80,25 @@ class Groups:
         g=msg.get('id','')
         nickname=msg.get('nickname','')
         if not isinstance(g,str): return 400,None
-        if cmd=='list': return self.listing(u,g)
+        if cmd=='list':
+            status,result=self.listing(u,g)
+            if msg.get('version')==4:
+                loc=msg.get('location')
+                result.update(version=4,number=self.number(u),visible=[])
+                if location(loc):
+                    result['visible']=[r[0] for r in self.db.execute(
+                        'SELECT DISTINCT g FROM members JOIN screens USING(g) WHERE uid=? AND loc=?',(u,loc))]
+                for item in result['groups']:
+                    item['code']=self.one('SELECT code FROM clubs WHERE id=?',item['id'])[0]
+                    if item['id']!=g:continue
+                    item['members']=[dict(r) for r in self.db.execute(
+                        'SELECT uid,number,nickname,rights FROM members JOIN identities USING(uid) WHERE g=? ORDER BY number',(g,))]
+                    owner=self.role(g,u)['owner']
+                    for m in item['members']:m['owner']=m['uid']==owner
+                    if item['owner']:
+                        item['blocked']=[dict(r) for r in self.db.execute(
+                            'SELECT uid,number FROM blocked JOIN identities USING(uid) WHERE g=?',(g,))]
+            return status,result
         if cmd in ('create','join'):
             if not clean(nickname): return 400,None
             if cmd=='create':
@@ -81,6 +113,8 @@ class Groups:
                 row=self.one('SELECT id FROM clubs WHERE code=?',code.strip().upper())
                 if not row: return 404,None
                 g=row[0]
+                if self.one('SELECT 1 FROM blocked WHERE g=? AND uid=?',g,u):return 404,None
+            self.number(u)
             self.db.execute('INSERT INTO members VALUES(?,?,?,?) ON CONFLICT(g,uid) DO UPDATE SET nickname=excluded.nickname',
                             (g,u,nickname.strip(),ALL if cmd=='create' else 0))
             return self.listing(u,g)
@@ -107,9 +141,10 @@ class Groups:
                 self.db.execute('UPDATE members SET rights=? WHERE g=? AND uid=?',(mask,g,who))
             else:
                 self.db.execute('DELETE FROM members WHERE g=? AND uid=?',(g,who))
-        elif cmd!='rotate': return 400,None
-        if cmd in ('rotate','kick'):
-            self.db.execute('UPDATE clubs SET code=? WHERE id=?',(invite(),g))
+                self.db.execute('INSERT OR IGNORE INTO blocked VALUES(?,?)',(g,who))
+        elif cmd=='unblock' and isinstance(msg.get('member'),str):
+            self.db.execute('DELETE FROM blocked WHERE g=? AND uid=?',(g,msg['member']))
+        else:return 400,None
         return self.listing(u,g)
 
     def screens(self,g,k):

@@ -1,0 +1,27 @@
+using System;
+using System.Text.Json;
+using XivCircle;
+void Check(bool ok){if(!ok)throw new Exception("Screen volume mismatch");}
+var sound=new ScreenSound();
+int Mix(params string[] ids)=>sound.Mix("room",ids,id=>id,45);
+Check(sound.Unified&&Mix("A","B")==45);
+sound.Unified=false;
+sound.Write("room","A",75,45);
+sound.Write("room","B",24,45);
+Check(Mix("A","B")==75&&Mix("B","A")==75);
+sound.Toggle("room","A",45);
+Check(Mix("A","B")==24&&Mix("A")==0);
+sound.Toggle("room","B",45);
+Check(Mix("A","B")==0&&Mix()==45);
+sound.Unified=true;
+Check(Mix("A","B")==45);
+sound=JsonSerializer.Deserialize<ScreenSound>(JsonSerializer.Serialize(sound));
+sound.Unified=false;
+Check(Mix("A","B")==0);
+sound.Toggle("room","A",45);
+sound.Toggle("room","B",45);
+Check(Mix("A")==75&&Mix("B")==24&&sound.Read("other","A",45)==45);
+sound.Write("room","B",0,45);
+sound.Toggle("room","B",45);
+Check(Mix("B")==24);
+Console.WriteLine("PASS unified default, individual levels, order independence, mute/restore, isolation and persistence");

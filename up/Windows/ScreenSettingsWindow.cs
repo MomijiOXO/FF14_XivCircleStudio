@@ -160,7 +160,6 @@ namespace XivMediaPlayer.Windows {
           return;
       }
 
-      if(_plugin.Shared)_plugin.Circle.ScreenCategory();
       var currentId = _plugin.CurrentTvPlacement?.Id;
       bool saving = _plugin.Drafts.IsSaving(currentId);
       ImGui.BeginDisabled(saving||!Can(_enabled?32:4));
@@ -655,6 +654,7 @@ namespace XivMediaPlayer.Windows {
     }
 
     private void DrawSyncTab(string locationKey) {
+      if(_plugin.Shared)_plugin.Circle.ScreenCategory();
       ImGui.TextColored(new Vector4(0.7f, 0.9f, 1f, 1f), Localize("Room Sync"));
       ImGui.TextWrapped(Localize("Saving above only saves locally. To make the TV visible to other players, you must sync it to the room."));
 

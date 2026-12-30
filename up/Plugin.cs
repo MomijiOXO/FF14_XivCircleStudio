@@ -553,6 +553,28 @@ namespace XivMediaPlayer
         private readonly Dictionary<string, float> _bannerBakedMediaScaleById = new(StringComparer.OrdinalIgnoreCase);
         private List<Networking.Models.TvPlacement> _nearbyTvs = new();
         private string? _interactionTvId;
+        private string? _pressedAudioTvId, _pressedScreen;
+        internal bool HasAudioScreens {get;private set;}
+        private bool _localScreenMix;
+        private int ScreenDefault => Shared ? _config.Circle.Volume : Math.Clamp((int)Math.Round(_config.LivestreamVolume*100/3),0,100);
+        private void MixScreens(List<TvPlacement> screens,string context)
+        {
+            var sound=_config.Circle.Sound;
+            HasAudioScreens=screens.Count>0;
+            bool independent=!sound.Unified && HasAudioScreens;
+            if(Shared)Circle.ApplyOutput(sound.Mix(context,screens,static tv=>tv.Id,ScreenDefault));
+            if(_mediaManager==null)return;
+            if(!Shared && independent)
+            {
+                _localScreenMix=true;
+                _mediaManager.LiveStreamVolume=sound.Mix(context,screens,static tv=>tv.Id,ScreenDefault)*0.03f;
+            }
+            else if(_localScreenMix)
+            {
+                _localScreenMix=false;
+                _mediaManager.LiveStreamVolume=_isMuted?0:_config.LivestreamVolume;
+            }
+        }
 
         // Input tracking
         private bool _wasLeftMousePressed = false;
@@ -560,7 +582,7 @@ namespace XivMediaPlayer
         private bool _controlCaptureRequested;
         internal static bool IsControlArea(float x, float y, bool menu) =>
             menu || (y > 0.85f && y < 0.95f) ||
-            (y > 0.95f && y < 0.97f && x > 0.32f && x < 0.60f) ||
+            (y > 0.95f && y < 0.975f && x >= 0.28f && x <= 0.60f) ||
             (y >= 0.04f && y <= 0.12f && ((x >= 0.02f && x <= 0.08f) || (x >= 0.92f && x <= 0.98f)));
         private DependencyManager _dependencyManager;
 
@@ -3596,6 +3618,7 @@ namespace XivMediaPlayer
             _placementPickables.Clear();
             foreach (var tv in tvs)
             {
+                if(Shared&&Circle.ViewFor(tv)!=null)continue;
                 var transform = TvPlacementToTransform(tv);
                 if (IsLiveEditingTv(tv))
                 {
@@ -4936,6 +4959,11 @@ namespace XivMediaPlayer
 
             DisableOrphanWorldScreen();
             var roomTvsToRender = GetRoomTvsForPrimaryLocation();
+            var screenSound=_config.Circle.Sound;
+            string audioContext=screenSound.Unified||roomTvsToRender.Count==0?"":string.Concat(
+                _config.ServerUrl,"|",Shared?Circle.ScopePath:"local","|",roomTvsToRender[0].LocationKey);
+            MixScreens(roomTvsToRender,audioContext);
+            if(Shared)Circle.AppendViews(roomTvsToRender);
             var roomBannersToRender = new List<Networking.Models.BannerPlacement>();
             if (_placementManipulator.IsDragging && (!IsScreenPlacementEditingActive()
                 || GetForegroundWindow() != _mainWindowHandle || (GetAsyncKeyState(0x01) & 0x8000) == 0))
@@ -4949,6 +4977,7 @@ namespace XivMediaPlayer
                 EnsureFrameCaptures();
 
                 _videoWindow.GetCurrentVideoTexture(out IntPtr videoSrv, out int videoWidth, out int videoHeight, out int videoTrueWidth, out int videoTrueHeight);
+                var blankSrv=videoSrv;
                 if (Shared && Circle.Texture != IntPtr.Zero) {
                     videoSrv=Circle.Texture;
                     videoWidth=videoTrueWidth=XivCircle.Video.W;
@@ -5157,7 +5186,11 @@ namespace XivMediaPlayer
                         IsControlArea(uv.X, uv.Y, _isQueueMenuOpen || _isHistoryMenuOpen);
                     if (!interactive || (!isLeftMousePressed && !isMouseReleased))
                         _clickStartedOnTv = false;
-                    if (isMouseClicked) _clickStartedOnTv = overControl;
+                    if (isMouseClicked){
+                        _clickStartedOnTv = overControl;
+                        _pressedScreen=hoveredTv?.Id;
+                        _pressedAudioTvId = overControl && uv.Y>0.95f && uv.Y<0.975f && uv.X>=0.28f && uv.X<=0.60f ? hoveredTv?.Id : null;
+                    }
                     _controlCaptureRequested = interactive && (isLeftMousePressed ? _clickStartedOnTv : overControl);
                     if (_controlCaptureRequested) ImGui.SetNextFrameWantCaptureMouse(true);
 
@@ -5166,23 +5199,34 @@ namespace XivMediaPlayer
                         hoverUV = uv;
 
 
-                        if (_currentStreamer != "Camera")
+                        var extra=Shared?Circle.ViewFor(hoveredTv):null;
+                        if(extra!=null){
+                            if(isMouseReleased&&_clickStartedOnTv&&hoveredTv.Id==_pressedScreen)
+                                extra.ScreenClick(uv.X,uv.Y,extra.LocalId(hoveredTv.Id),_config.SeekIncrementSeconds);
+                        }
+                        else if (_currentStreamer != "Camera")
                         {
-                            if (isMouseReleased && _clickStartedOnTv)
+                            if (isMouseReleased && _clickStartedOnTv && hoveredTv?.Id==_pressedScreen)
                             {
-                            // Handle Volume Slider Drag
-                            if (uv.Y > 0.95f && uv.Y < 0.97f && uv.X > 0.32f && uv.X < 0.60f)
+                            // This is personal audio, not a room playback command.
+                            if (hoveredTv!=null && hoveredTv.Id==_pressedAudioTvId && !_isQueueMenuOpen && !_isHistoryMenuOpen &&
+                                uv.Y>0.95f && uv.Y<0.975f && uv.X>=0.28f && uv.X<=0.60f)
                             {
-                                if (_mediaManager != null)
-                                {
-                                    float volProgress = (uv.X - 0.32f) / 0.28f;
-                                    if(Shared)Circle.SetVolume((int)(volProgress*100));
-                                    _mediaManager.LiveStreamVolume = Math.Clamp(volProgress * 3f, 0f, 3f);
-                                    _config.LivestreamVolume = _mediaManager.LiveStreamVolume;
-                                    MarkConfigDirty();
+                                bool mute=uv.X<0.32f;
+                                int level=Math.Clamp((int)Math.Round((uv.X-0.32f)*100/0.28f),0,100);
+                                if(!screenSound.Unified){
+                                    if(mute)screenSound.Toggle(audioContext,hoveredTv.Id,ScreenDefault);
+                                    else screenSound.Write(audioContext,hoveredTv.Id,level,ScreenDefault);
+                                    MixScreens(Shared?roomTvsToRender.Where(t=>Circle.ViewFor(t)==null).ToList():roomTvsToRender,audioContext);
+                                }else if(mute)ToggleMute();
+                                else if(Shared)Circle.SetVolume(level);
+                                else if(_mediaManager!=null){
+                                    _isMuted=false;
+                                    _config.LivestreamVolume=_mediaManager.LiveStreamVolume=level*0.03f;
                                 }
+                                MarkConfigDirty();
                             }
-                            
+
                             // Seek Bar Drag (0.32, 0.60, matches drawn bar at y 0.90-0.92)
                             if (uv.Y > 0.90f && uv.Y < 0.92f && uv.X >= 0.32f && uv.X <= 0.60f)
                             {
@@ -5536,6 +5580,8 @@ namespace XivMediaPlayer
                                 if (item.Kind == WorldQuadDrawKind.Tv)
                                 {
                                     var tv = item.Tv;
+                                    var view=Shared?Circle.ViewFor(tv):null;
+                                    float tvVolume=screenSound.Unified?volume:screenSound.Read(view?.AudioKey??audioContext,view?.LocalId(tv.Id)??tv.Id,ScreenDefault)*0.03f;
                                     _worldRenderer.ResetCornerStabilization();
                                     var tvTransform = ResolveTvRenderTransform(tv);
 
@@ -5544,7 +5590,7 @@ namespace XivMediaPlayer
                                         || (!string.IsNullOrEmpty(_interactionTvId) && tv.Id == _interactionTvId)
                                         || (hoveredTv != null && tv.Id == hoveredTv.Id));
                                     var screenHover = showOverlay ? hoverUV : new System.Numerics.Vector2(-1, -1);
-                                    var screenOverlay = showOverlay ? srvPtr : IntPtr.Zero;
+                                    var screenOverlay = showOverlay && view==null ? srvPtr : IntPtr.Zero;
 
                                     bool isolateComposite = multiQuad && pass == Compositing.WorldTvRenderPass.CompositeOnly;
 
@@ -5553,11 +5599,14 @@ namespace XivMediaPlayer
                                         ? 1.0f
                                         : showScreensaver;
 
-                                    _worldRenderer.Render(videoSrv, videoWidth, videoHeight, videoTrueWidth, videoTrueHeight, _depthCapture,
+                                    var texture=view==null?videoSrv:view.Texture==IntPtr.Zero?blankSrv:view.Texture;
+                                    if(view!=null)tvShowScreensaver=view.Texture==IntPtr.Zero?1f:0f;
+                                    float channelProgress=view==null?progress:view.Length<=0?0:Math.Clamp((float)view.Position/view.Length,0,1);
+                                    _worldRenderer.Render(texture, view==null?videoWidth:960, view==null?videoHeight:540, view==null?videoTrueWidth:960, view==null?videoTrueHeight:540, _depthCapture,
                                         _prevCameraPos ?? cameraPos, _prevCameraForward ?? cameraForward, _prevCameraRight ?? cameraRight, _prevCameraUp ?? cameraUp,
-                                        fovY, aspectRatio, _uiCapture, nearPlane, farPlane, screenHover, progress, bufferProgress, playbackState, lockState, volume, screenOverlay, _config.LoopEnabled, _config.ShuffleEnabled, timeSeconds, tvShowScreensaver, useDifferenceFallback: useDifferenceFallback,
+                                        fovY, aspectRatio, _uiCapture, nearPlane, farPlane, screenHover, channelProgress, view==null?bufferProgress:view.Length>0?1f:0f, view==null?playbackState:view.Playing?1f:view.Texture!=IntPtr.Zero?2f:0f, lockState, tvVolume, screenOverlay, _config.LoopEnabled, _config.ShuffleEnabled, timeSeconds, tvShowScreensaver, useDifferenceFallback: useDifferenceFallback,
                                         viewProjMatrix: _prevViewProjMatrix ?? viewProjMatrix, viewportPos: mainViewport.Pos, viewportSize: mainViewport.Size, uiBlendThreshold: _config.UIBlendThreshold,
-                                        loadingPulse: IsMediaLoading ? MediaLoadingPulse : 0f, isLoadingOverlay: IsMediaLoading,
+                                        loadingPulse: view==null&&IsMediaLoading ? MediaLoadingPulse : 0f, isLoadingOverlay: view==null&&IsMediaLoading,
                                         idleBrandingSrvPtr: tvBrandingSrv, idleBrandingAspect: tvBrandingAspect,
                                         screenTransform: tvTransform,
                                         isolateCompositeOutput: isolateComposite,

@@ -51,6 +51,22 @@ with tempfile.TemporaryDirectory() as folder:
     c.GROUPS=Groups(db)
     assert call(b,'/'+g+'/batch/tvs',[loc])[0]['scaleX']==6
     assert call(b,path+'/circle',{})['rights']==ADD|SIZE
+    def roster(user):
+        return manage(user,'list',id=g,version=4,location=loc)
+    def details(user):
+        return next(t for t in roster(user)['groups'] if t['id']==g)
+    assert roster(b)['visible']==[g] and roster(d)['visible']==[]
+    assert details(a)['members']==details(b)['members'] and len(details(b)['members'])==2
+    assert details(b)['code']==first['code'] and details(b)['members'][0]['number'].isdigit()
+    num=roster(b)['number']
+    assert len(num)==8 and num!=roster(a)['number']
+    from unittest.mock import patch
+    with patch('groups.secrets.randbelow',side_effect=[int(num)-10000000,12345,54321]) as gen:
+        assert roster('e'*64)['number']!=num and gen.call_count>=2
+    c.GROUPS.db.close()
+    c.GROUPS=Groups(db)
+    assert roster(b)['number']==num
+    manage(a,'rotate',400,id=g)
     manage(a,'transfer',id=g,target='',screen='tv',location=loc)
     assert call(b,path+'/circle',{})['screens']==[]
     public=c.dispatch('POST','/api/rooms/batch/tvs',[loc])[1]
@@ -60,6 +76,15 @@ with tempfile.TemporaryDirectory() as folder:
     manage(a,'kick',id=g,member=uid)
     call(b,path+'/circle',{},403)
     manage(b,'join',404,code=first['code'])
+    assert roster(b)['visible']==[] and details(a)['blocked'][0]['number']==num
+    manage(a,'unblock',id=g,member=uid)
+    manage(b,'join',code=first['code'])
+    assert roster(b)['number']==num and details(b)['rights']==0
+    c.GROUPS.db.execute('DROP TABLE identities')
+    c.GROUPS.db.close()
+    c.GROUPS=Groups(db)
+    assert len(details(b)['members'])==2
+    print('PASS migration, stable roster, collision retry, discovery, fixed code and unblock')
     manage(a,'disband',id=g)
     manage(a,'create',name='replacement')
     c.GROUPS.db.close()
