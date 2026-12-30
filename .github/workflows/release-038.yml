@@ -1,0 +1,35 @@
+name: Release Studio 0.3.8
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-038.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'MomijiOXO/FF14_XivCircleStudio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and import 0.3.8
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha256sum -c <<'CHECK'
+          469eb5d8ee7a8def478f5727beee228cba9d82bce9549b21319a26cf7c3574d6  XivCircleStudio-0.3.8-source.zip
+          d41b434d586f553cb684f8b43579be1b5c29126f7a3569bc5ac4d1ff89597b7e  XivCircleStudio-0.3.8.zip
+          CHECK
+          unzip -oq XivCircleStudio-0.3.8-source.zip
+          unzip -p XivCircleStudio-0.3.8.zip XivCircleStudio.json | jq -e --slurpfile feed repo.json '.AssemblyVersion=="0.3.8.0" and .IconUrl!=null and .IconUrl==$feed[0][0].IconUrl'
+          unzip -p XivCircleStudio-0.3.8.zip images/icon.png | cmp - images/icon.png
+          python3 -B server/test_isolation.py
+          python3 -B server/test_session.py
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git rm --cached XivCircleStudio-0.3.8.zip XivCircleStudio-0.3.8-source.zip
+          git add README.md up/Localization/Translation.cs up/CommandManager.cs up/DependencyManager.cs src/Plugin.cs src/XivCircle.json repo.json
+          git commit -m 'Include the icon in installed manifests and clarify dependency prompts' -m 'Co-authored-by: Codex <noreply@openai.com>'
+          git push origin HEAD:main
+          gh release create v0.3.8 XivCircleStudio-0.3.8.zip XivCircleStudio-0.3.8-source.zip --target "$(git rev-parse HEAD)" --title 'XivCircle Studio 0.3.8' --notes '补齐已安装插件的图标地址，随包附带 images/icon.png。依赖下载窗口显示「下载XivMediaplayer依赖」。对应源码见 XivCircleStudio-0.3.8-source.zip。'
