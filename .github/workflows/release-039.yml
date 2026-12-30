@@ -1,0 +1,34 @@
+name: Release Studio 0.3.9
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-039.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'MomijiOXO/FF14_XivCircleStudio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and import 0.3.9
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha256sum -c <<'CHECK'
+          6099a20d0671b3b2e8a4078abd2f4d5e09ca4c3931b34299c1c8c7c002e0b218  XivCircleStudio-0.3.9-source.zip
+          ec808ab1bc84465b540664e2632bdac427b7475e4ddaedb1a01c30b9f124d31a  XivCircleStudio-0.3.9.zip
+          CHECK
+          unzip -oq XivCircleStudio-0.3.9-source.zip
+          unzip -p XivCircleStudio-0.3.9.zip XivCircleStudio.json | jq -e --slurpfile feed repo.json '.AssemblyVersion=="0.3.9.0" and .IconUrl!=null and .IconUrl==$feed[0][0].IconUrl'
+          unzip -p XivCircleStudio-0.3.9.zip images/icon.png | cmp - images/icon.png
+          for f in server/test*.py; do python3 -B "$f"; done
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git rm --cached XivCircleStudio-0.3.9.zip XivCircleStudio-0.3.9-source.zip
+          git add .gitignore README.md up src server test_screen_http.cs repo.json
+          git commit -m 'Add persistent invite-only watch groups, scoped screens and member permissions' -m 'Co-authored-by: Codex <noreply@openai.com>'
+          git push origin HEAD:main
+          gh release create v0.3.9 XivCircleStudio-0.3.9.zip XivCircleStudio-0.3.9-source.zip --target "$(git rev-parse HEAD)" --title 'XivCircle Studio 0.3.9' --notes '新增持久小组、小组码、成员权限、屏幕分类与转移。自建服务器需同步更新并使用 HTTPS。公开区继续兼容旧版。对应源码见 XivCircleStudio-0.3.9-source.zip。'
