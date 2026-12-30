@@ -48,6 +48,7 @@ namespace XivMediaPlayer.Compositing
         private string _selectedId = string.Empty;
         private readonly WorldScreenTransform _workingTransform = new() { Enabled = true };
 
+        internal bool AllowMove=true, AllowScale=true;
         private DragMode _dragMode = DragMode.None;
         private GizmoHandle _hoverHandle = GizmoHandle.None;
         private WorldScreenTransform _dragStartTransform = new();
@@ -154,7 +155,7 @@ namespace XivMediaPlayer.Compositing
             {
                 float gizmoSize = GetGizmoSize(cameraPos, _workingTransform.Position);
                 _hoverHandle = HitTestGizmo(gameGui, cameraPos, cameraForward, cameraRight, cameraUp, fovY, aspectRatio, mousePos, gizmoSize);
-                if (HitTestScaleCorner(gameGui, mousePos))
+                if (AllowScale && HitTestScaleCorner(gameGui, mousePos))
                 {
                     _hoverHandle = GizmoHandle.ScaleCorner;
                 }
@@ -169,14 +170,14 @@ namespace XivMediaPlayer.Compositing
                 if (HasSelection)
                 {
                     float gizmoSize = GetGizmoSize(cameraPos, _workingTransform.Position);
-                    if (HitTestScaleCorner(gameGui, mousePos))
+                    if (AllowScale && HitTestScaleCorner(gameGui, mousePos))
                     {
                         BeginScaleDrag(cameraPos, cameraForward, cameraRight, cameraUp, fovY, aspectRatio, mousePos);
                         return true;
                     }
 
                     var clickedHandle = HitTestGizmo(gameGui, cameraPos, cameraForward, cameraRight, cameraUp, fovY, aspectRatio, mousePos, gizmoSize);
-                    if (clickedHandle != GizmoHandle.None)
+                    if (AllowMove && clickedHandle != GizmoHandle.None)
                     {
                         BeginGizmoDrag(clickedHandle, gameGui, cameraPos, cameraForward, cameraRight, cameraUp, fovY, aspectRatio, mousePos, gizmoSize);
                         return true;
@@ -191,7 +192,7 @@ namespace XivMediaPlayer.Compositing
                         SetSelection(picked.Type, picked.Id, picked.Transform);
                     }
 
-                    BeginScreenMoveDrag(cameraPos, cameraForward, cameraRight, cameraUp, fovY, aspectRatio, mousePos);
+                    if(AllowMove) BeginScreenMoveDrag(cameraPos, cameraForward, cameraRight, cameraUp, fovY, aspectRatio, mousePos);
                     return true;
                 }
             }

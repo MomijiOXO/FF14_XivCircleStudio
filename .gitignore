@@ -3,3 +3,5 @@ obj/
 __pycache__/
 *.user
 *.log
+
+*.sqlite3*

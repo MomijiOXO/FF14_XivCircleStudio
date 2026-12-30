@@ -458,19 +458,14 @@ namespace XivMediaPlayer
         internal bool NativeScene => _dependencyManager.IsReady && _hasBeenInitialized && _worldRenderer!=null;
         internal void StudioMenu(string action) => OnMediaCommand("/circle",action);
         internal void ShowVideo()=>_videoWindow.IsOpen=true;
-        internal void UseServer(string value) {
+        internal void UseServer(string value,bool resetScope=false) {
             _config.ServerUrl=value;
-            if(ServerClient.BaseUrl!=value){
-                Interlocked.Increment(ref _placementGeneration);
-                Drafts.Clear();
-                _roomTvPlacements.Clear();
-                _nearbyTvs.Clear();
-                CurrentTvPlacement = null;
-                _interactionTvId = null;
-                _pendingPlacementSyncLocationKey = null;
-                DisableOrphanWorldScreen();
+            if(resetScope||ServerClient.BaseUrl!=value){
+                if(_worldRenderer?.Transform!=null)_worldRenderer.Transform.IdleBrandingUrl=string.Empty;
+                ClearRoomPlacementState();
+                _isQueueMenuOpen=_isHistoryMenuOpen=false;
                 ServerClient.Dispose();
-                ServerClient=new Networking.ServerClient(value,_pluginLog);
+                ServerClient=new Networking.ServerClient(value,_pluginLog,Circle?.ScopePath??"",Circle?.Secret??"");
             }
             _lastServerSyncFetch=DateTime.MinValue;
             if (_config.SaveImmediate(out _) != ConfigSaveResult.Saved) MarkConfigDirty();
@@ -751,6 +746,7 @@ namespace XivMediaPlayer
 
             // Register draw + config UI
             Circle = new XivCircle.Controller(pluginInterface,commandManager,clientState,objectTable,gameGui,textureProvider,this);
+            if(Circle.Private) UseServer(_config.ServerUrl,true);
             _pluginInterface.UiBuilder.Draw += OnDraw;
             _pluginInterface.UiBuilder.OpenConfigUi += OnOpenConfig;
             _pluginInterface.UiBuilder.DisableUserUiHide = true;
@@ -3225,12 +3221,14 @@ namespace XivMediaPlayer
             var payloads = tvs.Select(CopyTvPlacementForSync).ToList();
             var syncedTvs = new List<TvPlacement>();
 
+            var scopedClient=ServerClient;
             foreach (var tv in payloads)
             {
                 tv.BypassLock = bypassLock;
                 try
                 {
-                    var result = await ServerClient.RegisterTvAsync(locationKey, tv, create: false);
+                    var result = await scopedClient.RegisterTvAsync(locationKey, tv, create: false);
+                    if(scopedClient!=ServerClient)return;
                     if (result != null)
                     {
                         syncedTvs.Add(MergeTvPlacementFromServer(result, tv));
@@ -3250,6 +3248,7 @@ namespace XivMediaPlayer
 
             RunOnFrameworkThread(() =>
             {
+                if(scopedClient!=ServerClient)return;
                 foreach (var tv in syncedTvs)
                 {
                     UpsertRoomTv(tv);
@@ -3909,7 +3908,7 @@ namespace XivMediaPlayer
                 if (_disposed || _placementManipulator.IsDragging || generation != Interlocked.Read(ref _placementGeneration)
                     || primaryKey != GetLocationKey()) return;
                 _nearbyTvs = nearbyCopy;
-                bool preferLocalPlacements = ShouldPreferLocalPlacementEdits();
+                bool preferLocalPlacements = ShouldPreferLocalPlacementEdits() && (!Shared||Circle.Allowed(8|16|64));
                 // Preserve edits only for IDs still present in a successful server snapshot.
                 var reconciled = roomTvsSnapshot.Select(remote => preferLocalPlacements
                     ? _roomTvPlacements.FirstOrDefault(local => local.LocationKey == remote.LocationKey && local.Id == remote.Id) ?? remote
@@ -5109,6 +5108,8 @@ namespace XivMediaPlayer
                         && cameraPos.HasValue && cameraForward.HasValue;
                     if (placementEditActive)
                     {
+                        _placementManipulator.AllowMove=!Shared||Circle.Allowed(XivCircle.Controller.MoveScreen);
+                        _placementManipulator.AllowScale=!Shared||Circle.Allowed(XivCircle.Controller.Resize);
                         SyncPlacementManipulatorFromWorkingTransform();
                         BuildPlacementPickables(roomTvsToRender, roomBannersToRender);
 
@@ -5331,7 +5332,7 @@ namespace XivMediaPlayer
                                 // Lock (0.80 - 0.84)
                                 else if (uv.X >= 0.80f && uv.X <= 0.84f)
                                 {
-                                    PrintChat("XivCircle Studio · 共享屏幕对所有观众开放");
+                                    PrintChat("XivCircle Studio · 屏幕分类："+Circle.Category);
                                 }
                                 // Paste (0.85 - 0.89)
                                 else if (uv.X >= 0.85f && uv.X <= 0.89f)

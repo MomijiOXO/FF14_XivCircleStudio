@@ -1,4 +1,5 @@
 """XivCircle: open subset of the XivMediaPlayer room protocol."""
+import sqlite3
 import argparse, json, re, threading, time, uuid
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -165,10 +166,16 @@ def session(key,msg,t):
         pos=position(),length=s["length"],note=note,screens=list(ROOMS.get(key,{}).get("tvs",{}).values()))
 
 
-def dispatch(method,path,data):
+GROUPS=None
+def dispatch(method,path,data,token=""):
+    global GROUPS
     parts = unquote(urlsplit(path).path).split("/")
     if parts[:3]!=["","api","rooms"]: return 404,None
     route = parts[3:]
+    if route[:1]==["groups"]:
+        from groups import Groups
+        if GROUPS is None: GROUPS=Groups("groups.sqlite3")
+        return GROUPS.handle(method,route[1:],data,token,ROOMS,SESSIONS,session,now)
     if route==["time"] and method=="GET": return 200,int(time.time()*1000)
     if len(route) not in (2,3): return 404,None
     key,kind = route[:2]
@@ -248,11 +255,11 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 payload=self.payload(size)
                 data=json.loads(payload) if payload else None
-                with LOCK: code,body=dispatch(self.command,self.path,data)
+                with LOCK: code,body=dispatch(self.command,self.path,data,self.headers.get("X-Circle-Key",""))
             raw=json.dumps(body,allow_nan=False).encode()
         except (TypeError,ValueError,RecursionError,OverflowError):
             code,raw=400,b"null"
-        except OSError:
+        except (OSError,sqlite3.Error):
             code,raw=503,b"null"
         self.send_response(code)
         self.send_header("Content-Type","application/json")

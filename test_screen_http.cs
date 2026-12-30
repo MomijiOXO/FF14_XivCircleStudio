@@ -10,7 +10,7 @@ AssemblyLoadContext.Default.Resolving+=(ctx,n)=>{
 };
 var asm=AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.GetFullPath(args[0]));
 var type=asm.GetType("XivMediaPlayer.Networking.ServerClient");
-using var client=(IDisposable)Activator.CreateInstance(type,args[2],null);
+using var client=(IDisposable)Activator.CreateInstance(type,args.Length>3?new object[]{args[2],null,"groups/"+args[3]+"/",args[4]}:new object[]{args[2],null});
 var tvType=asm.GetType("XivMediaPlayer.Networking.Models.TvPlacement");
 var tv=Activator.CreateInstance(tvType);
 string key="zone_xcs1_test",id=(string)tvType.GetProperty("Id").GetValue(tv);

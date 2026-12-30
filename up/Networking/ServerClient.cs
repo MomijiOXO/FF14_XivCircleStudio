@@ -16,11 +16,15 @@ namespace XivMediaPlayer.Networking
         public string BaseUrl => _baseUrl;
         private readonly IPluginLog _log;
 
-        public ServerClient(string baseUrl, IPluginLog log)
+        private readonly string _scope;
+        public ServerClient(string baseUrl,IPluginLog log):this(baseUrl,log,"",""){}
+        public ServerClient(string baseUrl, IPluginLog log,string scope,string token)
         {
             _baseUrl = baseUrl;
             _log = log;
-            _httpClient = new HttpClient();
+            _scope=scope;
+            _httpClient = new HttpClient(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false});
+            if(scope!="")_httpClient.DefaultRequestHeaders.Add("X-Circle-Key",token);
         }
 
 
@@ -45,7 +49,7 @@ namespace XivMediaPlayer.Networking
         {
             try
             {
-                var response = await _httpClient.GetAsync($"{_baseUrl}/api/rooms/{Uri.EscapeDataString(locationKey)}/tvs");
+                var response = await _httpClient.GetAsync($"{_baseUrl}/api/rooms/{_scope}{Uri.EscapeDataString(locationKey)}/tvs");
                 if (response.IsSuccessStatusCode)
                 {
                     var tvs = await response.Content.ReadFromJsonAsync<List<TvPlacement>>();
@@ -72,7 +76,7 @@ namespace XivMediaPlayer.Networking
         {
             try
             {
-                string url = $"{_baseUrl}/api/rooms/{Uri.EscapeDataString(locationKey)}/tvs";
+                string url = $"{_baseUrl}/api/rooms/{_scope}{Uri.EscapeDataString(locationKey)}/tvs";
                 if (create)
                 {
                     url += "?create=true";
@@ -118,7 +122,7 @@ namespace XivMediaPlayer.Networking
         {
             try
             {
-                var response = await _httpClient.DeleteAsync($"{_baseUrl}/api/rooms/{Uri.EscapeDataString(locationKey)}/tvs/{Uri.EscapeDataString(tvId)}?ownerId={Uri.EscapeDataString(ownerId)}&bypassLock={bypassLock}");
+                var response = await _httpClient.DeleteAsync($"{_baseUrl}/api/rooms/{_scope}{Uri.EscapeDataString(locationKey)}/tvs/{Uri.EscapeDataString(tvId)}?ownerId={Uri.EscapeDataString(ownerId)}&bypassLock={bypassLock}");
                 if (response.StatusCode == System.Net.HttpStatusCode.Forbidden)
                 {
                     throw new UnauthorizedAccessException("Cannot delete TV: It is locked by its owner.");
@@ -136,7 +140,7 @@ namespace XivMediaPlayer.Networking
         {
             try
             {
-                var response = await _httpClient.GetAsync($"{_baseUrl}/api/rooms/{Uri.EscapeDataString(locationKey)}/media");
+                var response = await _httpClient.GetAsync($"{_baseUrl}/api/rooms/{_scope}{Uri.EscapeDataString(locationKey)}/media");
                 if (response.IsSuccessStatusCode)
                 {
                     return await response.Content.ReadFromJsonAsync<RoomMediaStateSync>();
@@ -153,7 +157,7 @@ namespace XivMediaPlayer.Networking
         {
             try
             {
-                var response = await _httpClient.PostAsJsonAsync($"{_baseUrl}/api/rooms/{Uri.EscapeDataString(locationKey)}/media", state);
+                var response = await _httpClient.PostAsJsonAsync($"{_baseUrl}/api/rooms/{_scope}{Uri.EscapeDataString(locationKey)}/media", state);
                 if (response.StatusCode == System.Net.HttpStatusCode.Forbidden)
                 {
                     throw new UnauthorizedAccessException("The TV in this room is locked by its owner.");
@@ -189,7 +193,7 @@ namespace XivMediaPlayer.Networking
         {
             try
             {
-                var response = await _httpClient.PostAsJsonAsync($"{_baseUrl}/api/rooms/batch/tvs", locationKeys);
+                var response = await _httpClient.PostAsJsonAsync($"{_baseUrl}/api/rooms/{_scope}batch/tvs", locationKeys);
                 if (response.IsSuccessStatusCode)
                 {
                     var tvs = await response.Content.ReadFromJsonAsync<List<TvPlacement>>();
@@ -207,7 +211,7 @@ namespace XivMediaPlayer.Networking
         {
             try
             {
-                var response = await _httpClient.PostAsJsonAsync($"{_baseUrl}/api/rooms/batch/media", locationKeys);
+                var response = await _httpClient.PostAsJsonAsync($"{_baseUrl}/api/rooms/{_scope}batch/media", locationKeys);
                 if (response.IsSuccessStatusCode)
                 {
                     var states = await response.Content.ReadFromJsonAsync<List<RoomMediaStateSync>>();

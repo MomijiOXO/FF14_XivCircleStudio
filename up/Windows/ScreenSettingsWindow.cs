@@ -160,9 +160,10 @@ namespace XivMediaPlayer.Windows {
           return;
       }
 
+      if(_plugin.Shared)_plugin.Circle.ScreenCategory();
       var currentId = _plugin.CurrentTvPlacement?.Id;
       bool saving = _plugin.Drafts.IsSaving(currentId);
-      ImGui.BeginDisabled(saving);
+      ImGui.BeginDisabled(saving||!Can(_enabled?32:4));
       if (ImGui.Checkbox(Localize("Render in World"), ref _enabled)) {
         _transform.Enabled = _enabled;
 
@@ -213,7 +214,7 @@ namespace XivMediaPlayer.Windows {
 
       // Ctrl+Shift quick-snap logic (active on any tab)
       bool isSnapKeyPressed = ImGui.GetIO().KeyShift && ImGui.GetIO().KeyCtrl;
-      if (isSnapKeyPressed && !_wasShiftPressed) {
+      if (Can(8) && isSnapKeyPressed && !_wasShiftPressed) {
           unsafe {
               var hm = FFXIVClientStructs.FFXIV.Client.Game.HousingManager.Instance();
               if (hm != null && hm->IndoorTerritory != null) {
@@ -249,7 +250,9 @@ namespace XivMediaPlayer.Windows {
           ImGui.EndTabItem();
         }
         if (ImGui.BeginTabItem(Localize("Appearance"))) {
+          ImGui.BeginDisabled(!Can(64));
           DrawAppearanceTab(editingBanner);
+          ImGui.EndDisabled();
           ImGui.EndTabItem();
         }
         if (ImGui.BeginTabItem(Localize("Sync"))) {
@@ -273,6 +276,7 @@ namespace XivMediaPlayer.Windows {
       }
     }
 
+    bool Can(int mask)=>!_plugin.Shared||_plugin.Circle.Allowed(mask);
     private const float PlacementSidebarWidth = 196f;
 
     private void DrawPlacementSidebar(string locationKey) {
@@ -316,7 +320,7 @@ namespace XivMediaPlayer.Windows {
 
       ImGui.Spacing();
       ImGui.Separator();
-      if (ImGui.Button(Localize("+ Screen"), new Vector2(-1, 0))) {
+      if (Can(4) && ImGui.Button(Localize("+ Screen"), new Vector2(-1, 0))) {
         RegisterAdditionalTvAsync(locationKey);
       }
 
@@ -372,7 +376,7 @@ namespace XivMediaPlayer.Windows {
 
         if (_plugin.CurrentTvPlacement != null
             && (_plugin.CurrentTvPlacement.OwnerId == _plugin.Config.OwnerId || hasPrivileges)) {
-          if (ImGui.Button(Localize("Remove Screen"))) {
+          if (Can(32) && ImGui.Button(Localize("Remove Screen"))) {
             _ = DeleteTvAsync(locKey);
           }
           ImGui.Spacing();
@@ -381,7 +385,7 @@ namespace XivMediaPlayer.Windows {
         }
       }
 
-      if (ImGui.Button(Localize("Place at Camera"))) {
+      if (Can(8) && ImGui.Button(Localize("Place at Camera"))) {
         _onPlaceAtCamera?.Invoke();
         SyncFromTransform();
         _onSave?.Invoke();
@@ -402,6 +406,7 @@ namespace XivMediaPlayer.Windows {
 
       ImGui.TextColored(new Vector4(0.7f, 0.9f, 1f, 1f), Localize("Position"));
 
+      ImGui.BeginDisabled(!Can(8));
       bool posChanged = false;
       posChanged |= ImGui.DragFloat("X##pos", ref _position.X, 0.05f, -1000f, 1000f, "%.2f");
       bool savePos = ImGui.IsItemDeactivatedAfterEdit();
@@ -458,10 +463,13 @@ namespace XivMediaPlayer.Windows {
       ImGui.Spacing();
       ImGui.Separator();
 
+      ImGui.EndDisabled();
       if (_plugin.CurrentBannerPlacement != null) {
         DrawBannerSizeControls();
       } else {
+        ImGui.BeginDisabled(!Can(16));
         DrawTvSizeControls();
+        ImGui.EndDisabled();
       }
 
       ImGui.Spacing();
@@ -955,7 +963,8 @@ namespace XivMediaPlayer.Windows {
         try {
             bool isOutdoorsSync = !string.IsNullOrEmpty(serverLocationKey) && serverLocationKey.StartsWith("zone_");
             bool isIslandSync = !string.IsNullOrEmpty(serverLocationKey) && serverLocationKey.StartsWith("island_");
-            bool success = await _plugin.ServerClient.DeleteTvAsync(
+            var client=_plugin.ServerClient;
+            bool success = await client.DeleteTvAsync(
                 serverLocationKey,
                 currentPlacement.Id,
                 _plugin.Config.OwnerId,
@@ -965,6 +974,7 @@ namespace XivMediaPlayer.Windows {
                 string deletedId = currentPlacement.Id;
                 _plugin.RunOnFrameworkThread(() =>
                 {
+                    if(client!=_plugin.ServerClient)return;
                     ApplyTvDeletedLocally(deletedId, serverLocationKey, locationKey);
                     _statusMessage = "Successfully removed TV from the room!";
                     _statusColor = new Vector4(0.3f, 1f, 0.3f, 1);
@@ -1133,15 +1143,16 @@ namespace XivMediaPlayer.Windows {
             .ToList();
 
         TvPlacement anchorTv;
+        var groupClient=_plugin.ServerClient;
         TvPlacement? syncedAnchor = null;
         if (existingTvs.Count > 0) {
           anchorTv = _plugin.CurrentTvPlacement ?? existingTvs[0];
         } else {
           anchorTv = _plugin.MaterializeTvFromWorkingTransform(locationKey);
           anchorTv.BypassLock = _plugin.IsHousingMenuOpen || locationKey.StartsWith("zone_") || locationKey.StartsWith("island_");
-          syncedAnchor = await _plugin.ServerClient.RegisterTvAsync(locationKey, Plugin.CopyTvPlacementForSync(anchorTv), create: false);
+          syncedAnchor = await groupClient.RegisterTvAsync(locationKey, Plugin.CopyTvPlacementForSync(anchorTv), create: false);
           if (syncedAnchor == null) {
-            syncedAnchor = await _plugin.ServerClient.RegisterTvAsync(locationKey, Plugin.CopyTvPlacementForSync(anchorTv), create: true);
+            syncedAnchor = await groupClient.RegisterTvAsync(locationKey, Plugin.CopyTvPlacementForSync(anchorTv), create: true);
           }
         }
 
@@ -1152,12 +1163,13 @@ namespace XivMediaPlayer.Windows {
         placement.BypassLock = _plugin.IsHousingMenuOpen || locationKey.StartsWith("zone_") || locationKey.StartsWith("island_");
         Plugin.OffsetDuplicateScreenPlacement(placement, anchorForDuplicate);
 
-        var result = await _plugin.ServerClient.RegisterTvAsync(locationKey, placement, create: true);
+        var result = await groupClient.RegisterTvAsync(locationKey, placement, create: true);
         var syncedAnchorFinal = syncedAnchor;
         var localPlacement = placement;
 
         _plugin.RunOnFrameworkThread(() =>
         {
+          if(groupClient!=_plugin.ServerClient)return;
           if (syncedAnchorFinal != null) {
             _plugin.UpsertRoomTv(syncedAnchorFinal);
           }
