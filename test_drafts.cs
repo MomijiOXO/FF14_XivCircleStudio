@@ -1,0 +1,38 @@
+using System;
+using System.Collections.Generic;
+using XivMediaPlayer;
+using XivMediaPlayer.Networking.Models;
+
+var drafts = new ScreenDrafts();
+var local = new TvPlacement { Id = "new", LocationKey = "zone_xcs1_a" };
+var old = new TvPlacement { Id = "deleted", LocationKey = local.LocationKey };
+var room = new[] { local, old };
+void Check(bool condition) { if (!condition) throw new Exception("Screen draft regression"); }
+var list = new List<TvPlacement>();
+drafts.Add(local.Id);
+Check(drafts.BeginSave(local.Id) && !drafts.BeginSave(local.Id));
+drafts.Reconcile(local.LocationKey, room, list);
+Check(list.Count == 1 && list[0] == local);
+drafts.EndSave(local.Id);
+list.Clear();
+drafts.Reconcile(local.LocationKey, room, list);
+Check(list.Count == 1 && drafts.BeginSave(local.Id));
+list.Clear();
+drafts.Reconcile("zone_xcs1_b", room, list);
+Check(list.Count == 0);
+list.Add(local);
+drafts.Reconcile(local.LocationKey, room, list);
+Check(list.Count == 1 && !drafts.Contains(local.Id));
+drafts.EndSave(local.Id);
+list.Clear();
+drafts.Reconcile(local.LocationKey, room, list);
+Check(list.Count == 0);
+drafts.Add(local.Id);
+drafts.Remove(local.Id);
+drafts.Reconcile(local.LocationKey, room, list);
+Check(list.Count == 0);
+drafts.Add(local.Id);
+drafts.BeginSave(local.Id);
+drafts.Clear();
+Check(!drafts.IsSaving(local.Id) && !drafts.Contains(local.Id));
+Console.WriteLine("PASS empty poll during creation, retry, deduplication, remote/local deletion, room and server changes");

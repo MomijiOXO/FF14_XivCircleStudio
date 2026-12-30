@@ -1,4 +1,4 @@
-# XivCircle Studio 同看 0.3.3
+# XivCircle Studio 同看 0.3.4
 
 基于 Sebane1/XivMediaPlayer 的独立修改版，适用于国服卫月 API 15、Windows x64 和 .NET 10。按 AGPL-3.0 提供源代码。客户端源码位于 src、up 和 core 目录，同看服务位于 server 目录。
 
@@ -11,6 +11,8 @@ https://momijioxo.github.io/plugins/all
 首次登录需从 GitHub 下载 CEF 和 LibVLC 依赖包（约 297 MiB），以及 FFmpeg、yt-dlp 等组件。等待下载完成后输入 /circle。无需预装原版插件。订阅用于安装和更新，播放服务器地址由用户自行填写。
 
 同看默认不改动游戏背景音乐。自动静音可在播放器设置中开启，影响整个游戏。启用原版时，本地直播若无法通过 yt-dlp 解析，请使用直播直链，以免同时初始化两个内置浏览器。同看只读取自己插件目录下的 cookies.txt。
+
+0.3.4 修复新屏幕尚未上传就被空列表取消的问题。勾选「在游戏世界中显示」后会立即同步。若失败，可在当前区域点击「重试同步」。离开区域或切换服务器会清除未提交的临时屏幕。
 
 ## 一起看视频
 

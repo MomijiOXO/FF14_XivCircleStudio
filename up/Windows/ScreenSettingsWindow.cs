@@ -160,7 +160,9 @@ namespace XivMediaPlayer.Windows {
           return;
       }
 
-      // Enable toggle 
+      var currentId = _plugin.CurrentTvPlacement?.Id;
+      bool saving = _plugin.Drafts.IsSaving(currentId);
+      ImGui.BeginDisabled(saving);
       if (ImGui.Checkbox(Localize("Render in World"), ref _enabled)) {
         _transform.Enabled = _enabled;
 
@@ -174,12 +176,23 @@ namespace XivMediaPlayer.Windows {
             _plugin.SelectTvForEditing(tv);
             SyncFromTransform();
             _onSave?.Invoke();
+            // A newly created screen must not wait for the slider debounce.
+            _plugin.FlushPlacementServerSync();
         } else {
             _onSave?.Invoke();
         }
       }
 
-      ImGui.SameLine();
+      ImGui.EndDisabled();
+      if (_plugin.Drafts.Contains(currentId)) {
+        if (saving) ImGui.TextDisabled("正在同步新屏幕…");
+        else if (string.IsNullOrWhiteSpace(_plugin.Config.ServerUrl))
+          ImGui.TextWrapped("当前仅本地显示。请先连接同看，再创建共享屏幕。");
+        else {
+          ImGui.TextWrapped("新屏幕尚未同步，已保留在本地。请检查连接或屏幕数量。");
+          if (ImGui.Button("重试同步")) _plugin.FlushPlacementServerSync();
+        }
+      } else ImGui.SameLine();
       float tutorialButtonWidth = 110f;
       float tutorialSpacing = ImGui.GetContentRegionAvail().X - tutorialButtonWidth;
       if (tutorialSpacing > 0f) {
@@ -929,6 +942,11 @@ namespace XivMediaPlayer.Windows {
     public async System.Threading.Tasks.Task<bool> DeleteTvAsync(string locationKey, bool restoreOnFailure = false) {
         if (_plugin.CurrentTvPlacement == null) return false;
         var currentPlacement = _plugin.CurrentTvPlacement;
+        if (_plugin.Drafts.IsSaving(currentPlacement.Id)) return false;
+        if (string.IsNullOrWhiteSpace(_plugin.Config.ServerUrl)) {
+            ApplyTvDeletedLocally(currentPlacement.Id, locationKey, locationKey);
+            return true;
+        }
         var serverLocationKey = string.IsNullOrEmpty(currentPlacement.LocationKey) ? locationKey : currentPlacement.LocationKey;
 
         _statusMessage = "Deleting TV from server...";
@@ -1153,6 +1171,7 @@ namespace XivMediaPlayer.Windows {
             _statusColor = new Vector4(0.3f, 1f, 0.3f, 1);
             PrintStatus("Added another screen for all visitors!");
           } else {
+            _plugin.Drafts.Add(localPlacement.Id);
             _plugin.UpsertRoomTv(localPlacement);
             _plugin.SelectTvForEditing(localPlacement);
             SyncFromTransform();
@@ -1198,15 +1217,25 @@ namespace XivMediaPlayer.Windows {
       }
       var placement = BuildPlacementFromTransform(locationKey, createNewId: false);
 
-      try 
+      var client = _plugin.ServerClient;
+      bool creating = _plugin.Drafts.Contains(placement.Id);
+      if (creating && !_plugin.Drafts.BeginSave(placement.Id)) return;
+      try
       {
-        var result = await _plugin.ServerClient.RegisterTvAsync(locationKey, placement, create: false);
+        var result = await client.RegisterTvAsync(locationKey, placement, create: creating);
         _plugin.RunOnFrameworkThread(() =>
         {
+          if (client != _plugin.ServerClient || locationKey != _plugin.LocationKey ||
+              !_plugin.RoomTvPlacements.Any(t => t.Id == placement.Id)) return;
           if (result != null) {
+            _plugin.Drafts.Remove(placement.Id);
             result = Plugin.MergeTvPlacementFromServer(result, placement);
-            _plugin.UpsertRoomTv(result);
-            _plugin.SelectTvForEditing(result);
+            // Do not undo edits made while the network request was in flight.
+            var active = _plugin.CurrentTvPlacement;
+            if (active?.Id == placement.Id && result.Id == placement.Id)
+              _plugin.UpsertRoomTv(active);
+            else _plugin.UpsertRoomTv(result);
+            if (creating) _statusMessage = "";
             if (!quiet) {
               _statusMessage = "Successfully registered changes for all visitors!";
               _statusColor = new Vector4(0.3f, 1f, 0.3f, 1);
@@ -1230,6 +1259,9 @@ namespace XivMediaPlayer.Windows {
         _statusMessage = "Network error while syncing TV.";
         _statusColor = new Vector4(1, 0.3f, 0.3f, 1);
         PrintStatusError("Network error while syncing TV.");
+      }
+      finally {
+        if (creating) _plugin.RunOnFrameworkThread(() => _plugin.Drafts.EndSave(placement.Id));
       }
     }
 

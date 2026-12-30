@@ -169,6 +169,7 @@ namespace XivMediaPlayer
         private bool _killRestartQueued;
         private int _translationRevision;
         private long _placementGeneration;
+        internal readonly ScreenDrafts Drafts = new();
 
         private System.Numerics.Matrix4x4? _prevViewProjMatrix = null;
         private System.Numerics.Vector3? _prevCameraPos = null;
@@ -461,6 +462,7 @@ namespace XivMediaPlayer
             _config.ServerUrl=value;
             if(ServerClient.BaseUrl!=value){
                 Interlocked.Increment(ref _placementGeneration);
+                Drafts.Clear();
                 _roomTvPlacements.Clear();
                 _nearbyTvs.Clear();
                 CurrentTvPlacement = null;
@@ -2476,6 +2478,8 @@ namespace XivMediaPlayer
 
         private void ClearRoomPlacementState()
         {
+            Interlocked.Increment(ref _placementGeneration);
+            Drafts.Clear();
             _roomTvPlacements.Clear();
             _roomBannerPlacements.Clear();
             _nearbyTvs.Clear();
@@ -2872,6 +2876,7 @@ namespace XivMediaPlayer
         {
             if (_pendingPlacementSyncLocationKey == null) return;
             if (DateTime.UtcNow < _pendingPlacementSyncDueAt) return;
+            if (CurrentTvPlacement != null && Drafts.IsSaving(CurrentTvPlacement.Id)) return;
 
             string key = _pendingPlacementSyncLocationKey;
             _pendingPlacementSyncLocationKey = null;
@@ -2882,7 +2887,7 @@ namespace XivMediaPlayer
                 return;
             }
 
-            if (CurrentTvPlacement != null && HasRoomTvsForCurrentLocation())
+            if (!string.IsNullOrWhiteSpace(_config.ServerUrl) && key == GetLocationKey() && CurrentTvPlacement != null && HasRoomTvsForCurrentLocation())
             {
                 _screenSettingsWindow?.RegisterTvAsync(key, quiet: true, bypassDebounce: true);
             }
@@ -3031,6 +3036,7 @@ namespace XivMediaPlayer
             if (tv == null || string.IsNullOrEmpty(tv.Id) || tv.LocationKey != locationKey)
             {
                 tv = BuildTvPlacementFromWorkingTransform(locationKey, createNewId: true);
+                Drafts.Add(tv.Id);
                 CurrentTvPlacement = tv;
             }
             else
@@ -3499,6 +3505,7 @@ namespace XivMediaPlayer
         internal void RemoveRoomTv(string tvId)
         {
             Interlocked.Increment(ref _placementGeneration);
+            Drafts.Remove(tvId);
             _nearbyTvs.RemoveAll(t => t.Id == tvId);
             _roomTvPlacements.RemoveAll(t => t.Id == tvId);
             _pendingPlacementSyncLocationKey = null;
@@ -3897,6 +3904,7 @@ namespace XivMediaPlayer
                 var reconciled = roomTvsSnapshot.Select(remote => preferLocalPlacements
                     ? _roomTvPlacements.FirstOrDefault(local => local.LocationKey == remote.LocationKey && local.Id == remote.Id) ?? remote
                     : remote).ToList();
+                Drafts.Reconcile(primaryKey, _roomTvPlacements, reconciled);
                 _roomTvPlacements.Clear();
                 _roomTvPlacements.AddRange(reconciled);
                 if (CurrentTvPlacement != null && !reconciled.Any(t => t.Id == CurrentTvPlacement.Id))
@@ -3915,11 +3923,12 @@ namespace XivMediaPlayer
                     var preferredTv = SelectPreferredTv(mergedRoomTvsForSelection) ?? mergedRoomTvsForSelection[0];
                     if (!IsBannerEditActive())
                     {
+                        bool changed = CurrentTvPlacement?.Id != preferredTv.Id;
                         CurrentTvPlacement = preferredTv;
-
-                        if (_worldRenderer != null && !IsHousingMenuOpen && !(_screenSettingsWindow?.IsOpen == true))
+                        if (_worldRenderer != null && (changed || !preferLocalPlacements))
                         {
                             ApplyTvPlacementToRenderer(preferredTv);
+                            _screenSettingsWindow?.SyncFromTransform();
                         }
                     }
 
