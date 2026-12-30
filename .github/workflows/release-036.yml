@@ -1,0 +1,37 @@
+name: Release Studio 0.3.6
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-036.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'MomijiOXO/FF14_XivCircleStudio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify, test and import Studio 0.3.6
+        run: |
+          set -euo pipefail
+          sha256sum -c <<'CHECK'
+          cf76fee78a78289f8d594c5e7125f61c49883c804ea471eb29588618c1a4eb7e  XivCircleStudio-0.3.6-source.zip
+          3ed99538a1e618248e27390d234ceb625ce893da6ae6e91c44823f671ee2a245  XivCircleStudio-0.3.6.zip
+          CHECK
+          unzip -oq XivCircleStudio-0.3.6-source.zip
+          unzip -p XivCircleStudio-0.3.6.zip XivCircleStudio.json | jq -e '.AssemblyVersion=="0.3.6.0"'
+          jq -e '.[0].AssemblyVersion=="0.3.6.0"' repo.json
+          python3 -B server/test_isolation.py
+          python3 -B server/test_session.py
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git rm --cached XivCircleStudio-0.3.6.zip XivCircleStudio-0.3.6-source.zip
+          git add README.md up/Plugin.cs src/Plugin.cs src/XivCircle.json test_drag.cs repo.json
+          git commit -m 'Start silently, restore server mode and limit mouse capture to screen controls'
+          git push origin HEAD:main
+      - name: Publish verified assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v0.3.6 XivCircleStudio-0.3.6.zip XivCircleStudio-0.3.6-source.zip --target "$(git rev-parse HEAD)" --title 'XivCircle Studio 0.3.6' --notes '启动和更新后默认隐藏控制台，输入 /circle 打开。自动恢复已保存的服务器，旧配置默认使用同看模式，手动断开后停止重连。关闭屏幕设置后长按视频主体不再捕获鼠标。'
