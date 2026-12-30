@@ -54,7 +54,7 @@ namespace XivMediaPlayer
             else
             {
                 IsReady = false;
-                Status = "Missing media dependencies. Click to download.";
+                Status = "缺少XivMediaplayer依赖，请点击下载。";
             }
 
             if (IsReady && !File.Exists(ffmpegPath) && !IsDownloading)
@@ -71,7 +71,7 @@ namespace XivMediaPlayer
             IsDownloading = true;
             HasError = false;
             DownloadProgress = 0f;
-            Status = "Starting download...";
+            Status = "正在准备下载…";
 
             try
             {
@@ -85,15 +85,15 @@ namespace XivMediaPlayer
 
                 bool success = await TryDownloadDependencies(url, zipPath);
                 
-                if (!success) throw new IOException("播放器依赖下载失败，请重试。");
+                if (!success) throw new IOException("XivMediaplayer依赖下载失败，请重试。");
                 using (var archive = File.OpenRead(zipPath))
                 {
                     var digest = Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(archive));
                     if (digest != "F2E4F8660B22DB28D9E869720812B0D40B93495661DA95E8626BB31AF153C2B4")
-                        throw new InvalidDataException("播放器依赖校验失败，请重新下载。");
+                        throw new InvalidDataException("XivMediaplayer依赖校验失败，请重新下载。");
                 }
 
-                Status = "Extracting dependencies... (This may take a minute)";
+                Status = "正在解压XivMediaplayer依赖，请稍候…";
                 _pluginLog.Information("Extracting Dependencies.zip...");
 
                 await Task.Run(() =>
@@ -101,7 +101,7 @@ namespace XivMediaPlayer
                     ZipFile.ExtractToDirectory(zipPath, DependenciesDir, true);
                     if (!File.Exists(Path.Combine(DependenciesDir,"libvlc","win-x64","libvlc.dll")) ||
                         !File.Exists(Path.Combine(DependenciesDir,"cef","libcef.dll")))
-                        throw new InvalidDataException("播放器依赖不完整");
+                        throw new InvalidDataException("XivMediaplayer依赖不完整");
                 });
 
                 _pluginLog.Information("Extraction complete.");
@@ -113,13 +113,13 @@ namespace XivMediaPlayer
                 }
 
                 IsReady = true;
-                Status = "Dependencies installed successfully!";
+                Status = "XivMediaplayer依赖安装完成。";
             }
             catch (Exception ex)
             {
                 HasError = true;
                 ErrorMessage = ex.Message;
-                Status = "Download failed.";
+                Status = "下载失败。";
                 _pluginLog.Error(ex, "Failed to download media dependencies.");
             }
             finally
@@ -208,11 +208,11 @@ namespace XivMediaPlayer
                                     if (canReportProgress)
                                     {
                                         DownloadProgress = (float)totalRead / totalBytes;
-                                        Status = $"Downloading: {(totalRead / 1024 / 1024)}MB / {(totalBytes / 1024 / 1024)}MB";
+                                        Status = $"已下载 {(totalRead / 1024 / 1024)}MB / {(totalBytes / 1024 / 1024)}MB";
                                     }
                                     else
                                     {
-                                        Status = $"Downloading: {(totalRead / 1024 / 1024)}MB";
+                                        Status = $"已下载 {(totalRead / 1024 / 1024)}MB";
                                     }
                                 }
                             } while (isMoreToRead);
@@ -229,7 +229,7 @@ namespace XivMediaPlayer
         {
             try
             {
-                Status = "Downloading FFmpeg...";
+                Status = "正在下载 FFmpeg…";
                 _pluginLog.Information("Downloading FFmpeg...");
                 string zipPath = Path.Combine(DependenciesDir, "ffmpeg.zip");
                 string url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip";
@@ -242,7 +242,7 @@ namespace XivMediaPlayer
                     await stream.CopyToAsync(fileStream);
                 }
 
-                Status = "Extracting FFmpeg...";
+                Status = "正在解压 FFmpeg…";
                 await Task.Run(() =>
                 {
                     using (var archive = ZipFile.OpenRead(zipPath))

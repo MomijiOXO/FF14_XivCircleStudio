@@ -1,4 +1,4 @@
-# XivCircle Studio 同看 0.3.7
+# XivCircle Studio 同看 0.3.8
 
 XivCircle Studio 同看基于 Sebane1 开发的 [XivMediaPlayer](https://github.com/Sebane1/XivMediaPlayer) 修改而来，方便朋友们在《最终幻想 XIV》里一起看视频。感谢 Sebane1 和原项目贡献者的开源工作。
 
@@ -43,4 +43,4 @@ https://momijioxo.github.io/plugins/all
  
 ## 开发与自建服务
 
-server 目录仅供自建服务器，普通玩家无需运行。服务重启会清空内存状态，部署前请查看 server/README.md。源码中 up 和 core 为原版播放器及渲染适配，src/Plugin.cs 为同看控制器，src/Player.cs 为独立播放进程。2026-12-29 修改了上述组件。2026-12-30 更新了 Ko-fi 按钮文案和贡献者说明。构建需安装 .NET 10 SDK 和桌面运行库、卫月 API 15 以及 XivMediaPlayer 0.1.7.6 开发依赖和原版运行库，执行 .\build.ps1 后运行 .\Prepare-Studio.ps1。使用 Python 3 运行 test_pair.py 可验证两个本地播放器的等待、起播和暂停。
+server 目录仅供自建服务器，普通玩家无需运行。服务重启会清空内存状态，部署前请查看 server/README.md。源码中 up 和 core 为原版播放器及渲染适配，src/Plugin.cs 为同看控制器，src/Player.cs 为独立播放进程。2026-12-29 修改了上述组件。2026-12-30 更新了 Ko-fi 按钮文案、贡献者说明、插件图标和依赖下载提示。构建需安装 .NET 10 SDK 和桌面运行库、卫月 API 15 以及 XivMediaPlayer 0.1.7.6 开发依赖和原版运行库，执行 .\build.ps1 后运行 .\Prepare-Studio.ps1。使用 Python 3 运行 test_pair.py 可验证两个本地播放器的等待、起播和暂停。

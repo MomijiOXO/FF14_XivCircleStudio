@@ -24,7 +24,7 @@ using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Bindings.ImGui;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using MediaPlayerCore.Compositing;
-[assembly:System.Reflection.AssemblyVersion("0.3.7.0")]
+[assembly:System.Reflection.AssemblyVersion("0.3.8.0")]
 namespace XivCircle;
 [Serializable] public class Settings:IPluginConfiguration {
  public int Version{get;set;}=1;
@@ -321,7 +321,7 @@ public class Controller:IDisposable {
     if(ImGui.Button("播放器设置"))host.ToggleConfigUi();
     ImGui.SameLine();if(ImGui.Button("屏幕设置"))host.StudioMenu("screen");
     ImGui.SameLine();if(ImGui.Button("浮窗"))host.StudioMenu("video");
-    if(!host.RuntimeReady){ImGui.TextWrapped("正在准备播放器依赖，请等待下载完成。如有报错，请在下载窗口重试。");return;}
+    if(!host.RuntimeReady){ImGui.TextWrapped("正在下载XivMediaplayer依赖，请等待下载完成。如有报错，请在下载窗口重试。");return;}
     Streams();
     ImGui.Separator();
     if(root==""){

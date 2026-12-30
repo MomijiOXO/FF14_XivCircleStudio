@@ -23,7 +23,7 @@ namespace XivMediaPlayer
             // Register the update command
             _registered = _commandManager.AddHandler(_commandName, new CommandInfo(OnCommand)
             {
-                HelpMessage = "检查同看播放器依赖更新"
+                HelpMessage = "检查XivMediaplayer依赖更新"
             });
         }
 

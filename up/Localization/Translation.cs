@@ -210,7 +210,7 @@ namespace XivMediaPlayer.Localization
             ["Preparing video..."] = "正在准备视频…",
             [" by {0}"] = " 作者 {0}",
             [" [{0}]"] = " [{0}]",
-            ["XivMediaPlayer - Initial Setup"] = "同看 · 首次安装###XivCircleSetup",
+            ["XivMediaPlayer - Initial Setup"] = "下载XivMediaplayer依赖###XivCircleSetup",
             ["Retry Download"] = "重新下载",
             ["Vol"] = "音量",
             ["Kill"] = "重启播放器",
