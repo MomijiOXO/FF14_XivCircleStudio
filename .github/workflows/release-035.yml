@@ -1,0 +1,37 @@
+name: Release Studio 0.3.5
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-035.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'MomijiOXO/FF14_XivCircleStudio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify, test and import Studio 0.3.5
+        run: |
+          set -euo pipefail
+          sha256sum -c <<'CHECK'
+          a231d526867c26ebd83ded68e924685614dc33958463e9b6571b62d27c9d3fd0  XivCircleStudio-0.3.5-source.zip
+          10e6b81070371da3fa3f59bcd4bd9a1d9bca50df6aabdc819a925651c0f96b4f  XivCircleStudio-0.3.5.zip
+          CHECK
+          unzip -oq XivCircleStudio-0.3.5-source.zip
+          unzip -p XivCircleStudio-0.3.5.zip XivCircleStudio.json | jq -e '.AssemblyVersion=="0.3.5.0"'
+          jq -e '.[0].AssemblyVersion=="0.3.5.0"' repo.json
+          python3 -B server/test_isolation.py
+          python3 -B server/test_session.py
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git rm --cached XivCircleStudio-0.3.5.zip XivCircleStudio-0.3.5-source.zip
+          git add README.md up src test_pair.py test_drag.cs test_resolver.cs repo.json
+          git commit -m 'Restore shared resolver, support public Bilibili videos and stabilize screen dragging'
+          git push origin HEAD:main
+      - name: Publish verified assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v0.3.5 XivCircleStudio-0.3.5.zip XivCircleStudio-0.3.5-source.zip --target "$(git rev-parse HEAD)" --title 'XivCircle Studio 0.3.5' --notes '优化哔哩哔哩公开视频解析，普通网页复用原版解析器。世界屏幕显示加载状态及失败原因。调整拖动时的鼠标捕获和位置同步。0.3.4 已同步的屏幕可继续使用。'
