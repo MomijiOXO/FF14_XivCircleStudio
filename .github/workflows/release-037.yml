@@ -1,0 +1,37 @@
+name: Release Studio 0.3.7
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-037.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'MomijiOXO/FF14_XivCircleStudio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify, test and import Studio 0.3.7
+        run: |
+          set -euo pipefail
+          sha256sum -c <<'CHECK'
+          4e6831b9e5a02d697acc3d35e0a6a641ff9f59e6c2bd7741e085ee67303da0ca  XivCircleStudio-0.3.7-source.zip
+          618b9001b9fa28a31f14ad6bc8bea49a407c714bcae0ed3f3613f8365130b56f  XivCircleStudio-0.3.7.zip
+          CHECK
+          unzip -oq XivCircleStudio-0.3.7-source.zip
+          unzip -p XivCircleStudio-0.3.7.zip XivCircleStudio.json | jq -e '.AssemblyVersion=="0.3.7.0"'
+          jq -e '.[0].AssemblyVersion=="0.3.7.0"' repo.json
+          python3 -B server/test_isolation.py
+          python3 -B server/test_session.py
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git rm --cached XivCircleStudio-0.3.7.zip XivCircleStudio-0.3.7-source.zip
+          git add README.md up/Localization/Translation.cs src/Plugin.cs src/XivCircle.json repo.json
+          git commit -m 'Clarify original Ko-fi recipient and credit contributors in Studio 0.3.7' -m 'Co-authored-by: Codex <noreply@openai.com>'
+          git push origin HEAD:main
+      - name: Publish verified assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v0.3.7 XivCircleStudio-0.3.7.zip XivCircleStudio-0.3.7-source.zip --target "$(git rev-parse HEAD)" --title 'XivCircle Studio 0.3.7' --notes '赞助按钮改为「在Ko-fi支持原开发者」，链接仍指向原开发者。README 补充贡献者说明。对应源码见下方 XivCircleStudio-0.3.7-source.zip。'
