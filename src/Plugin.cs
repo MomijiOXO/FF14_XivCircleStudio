@@ -7,6 +7,8 @@ using System.IO.MemoryMappedFiles;
 using System.Diagnostics;
 using System.Net.Http;
 using System.Net.Http.Json;
+using System.Text.Json;
+using MediaPlayerCore.YtDlp;
 using System.Numerics;
 using System.Linq;
 using System.Text;
@@ -22,7 +24,7 @@ using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Bindings.ImGui;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using MediaPlayerCore.Compositing;
-[assembly:System.Reflection.AssemblyVersion("0.3.4.0")]
+[assembly:System.Reflection.AssemblyVersion("0.3.5.0")]
 namespace XivCircle;
 [Serializable] public class Settings:IPluginConfiguration {
  public int Version{get;set;}=1;
@@ -41,28 +43,75 @@ sealed class Video:IDisposable {
  readonly MemoryMappedViewAccessor view;
  readonly Process proc;
  public volatile bool Ready,End;
- public volatile string Error="";
+ public volatile string Error="",Stage="正在解析视频链接";
  public long Length,Time;
  public int PlayState;
  int last;
  public bool Playing;
- public Video(string path,string dependencies,string url,int vol){
+ readonly object sendLock=new();
+ volatile bool disposed;
+ // Resolve web pages through the same manager (quality, headers, YouTube helper)
+ // used in classic playback. The isolated worker owns only playback and direct Bili MP4 lookup.
+ static readonly SemaphoreSlim resolutionGate=new(1,1);
+ async Task ResolvePage(YtDlpManager manager,string url){
+    await resolutionGate.WaitAsync().ConfigureAwait(false);
+    try{
+       if(disposed)return;
+       if(!manager.IsAvailable()){Send("fail missing");return;}
+       if(!Uri.TryCreate(url,UriKind.Absolute,out var page)||page.Scheme is not ("http" or "https") ||
+          !string.IsNullOrEmpty(page.UserInfo)||url.Any(char.IsControl)){Send("fail resolve");return;}
+       var normalized=page.AbsoluteUri;
+       var streams=await manager.ResolveStreamUrl(normalized).ConfigureAwait(false);
+       if(disposed)return;
+       if(streams==null||streams.Length==0){Send("fail resolve");return;}
+       var first=streams[0];
+       if(YtDlpManager.IsSabrLocalFile(first) && Path.IsPathFullyQualified(first)){
+          var path=manager.ResolveSabrPlayPathForVlc(first);
+          if(path==null || !Path.GetFullPath(path).StartsWith(Path.GetFullPath(Path.GetTempPath()),StringComparison.OrdinalIgnoreCase))
+             {Send("fail resolve");return;}
+          first=new Uri(path).AbsoluteUri;
+       }else if(!WebStream(first)){Send("fail resolve");return;}
+       var audio=streams.Length>1 && WebStream(streams[1]) ? streams[1] : "";
+       var headers=YtDlpManager.MergeStreamHeaders(null,manager.LastResolvedHttpHeaders,normalized);
+       string Header(string name)=>headers.TryGetValue(name,out var value) && !string.IsNullOrEmpty(value)
+           && value.Length<=4096 && !value.Any(char.IsControl)?value:"";
+       Send("streams "+JsonSerializer.Serialize(new[]{first,audio,Header("User-Agent"),Header("Referer")}));
+    }catch(Exception){if(!disposed)Send("fail resolve");}
+    finally{resolutionGate.Release();}
+ }
+ static bool WebStream(string value)=>Uri.TryCreate(value,UriKind.Absolute,out var u) &&
+     u.Scheme is "http" or "https" && u.UserInfo=="" && !value.Any(char.IsControl);
+ public Video(string path,string dependencies,string url,int vol,YtDlpManager manager,int quality){
     var helper=Path.Combine(path,"worker","CirclePlayer.dll");
     var lib=Path.Combine(dependencies,"libvlc","win-x64");
-    var yt=Path.Combine(path,"yt-dlp.exe");
     if(!File.Exists(Path.Combine(lib,"libvlc.dll"))||!File.Exists(helper))throw new Exception("缺少播放器，请检查依赖");
     var id="circle"+Guid.NewGuid().ToString("N");
     var pi=new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"dotnet","dotnet.exe")){
        WorkingDirectory=lib,UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,
        StandardInputEncoding=new UTF8Encoding(false)};
-    foreach(var x in new[]{helper,id,lib,yt??"yt-dlp.exe"})pi.ArgumentList.Add(x);
+    foreach(var x in new[]{helper,id,lib,quality.ToString()})pi.ArgumentList.Add(x);
     map=MemoryMappedFile.CreateNew(id,buf.Length+64);view=map.CreateViewAccessor();
     proc=new Process{StartInfo=pi,EnableRaisingEvents=true};
     proc.OutputDataReceived+=(_,e)=>{
        if(e.Data==null)return;
        var x=e.Data.Split(' ');
        if(x[0]=="end"){End=true;return;}
-       if(x[0]=="error"){Error=e.Data;Ready=false;return;}
+       if(x[0]=="stage" && x.Length==2){
+          if(x[1]=="web")_ = Task.Run(()=>ResolvePage(manager,url));
+          Stage=x[1] switch{"bili"=>"正在解析哔哩哔哩视频","buffer"=>"正在缓冲视频首帧",_=>"正在解析网页视频"};return;
+       }
+       if(x[0]=="error"){
+          Error=e.Data switch{
+            "error timeout"=>"解析超时，请检查网络",
+            "error missing"=>"未找到 yt-dlp，请检查依赖",
+            "error certificate"=>"证书验证失败，请检查网络",
+            "error login"=>"该视频需要登录",
+            "error decode"=>"视频流无法播放",
+            "error buffer"=>"首帧缓冲超时",
+            "error resolve"=>"网页解析失败",
+            _=>"播放器启动失败"};
+          Ready=false;return;
+       }
        if(x.Length==4&&long.TryParse(x[1],out var a)&&long.TryParse(x[2],out var b)&&int.TryParse(x[3],out var st)){
          Time=a;Length=b;PlayState=st; Ready=x[0]=="ready";
        }
@@ -71,7 +120,9 @@ sealed class Video:IDisposable {
     try{proc.Start();proc.BeginOutputReadLine();proc.BeginErrorReadLine();Send(url);Send("v "+vol);}
     catch{Dispose();throw;}
  }
- public void Send(string x){try{proc.StandardInput.WriteLine(x);}catch{Error="播放器通信中断";}}
+ public void Send(string x){
+    lock(sendLock){if(disposed)return;try{proc.StandardInput.WriteLine(x);}catch{Error="播放器通信中断";}}
+ }
  public IDalamudTextureWrap Frame(ITextureProvider provider){
     int n=view.ReadInt32(0);
     if(n==last||(n&1)!=0)return null;
@@ -82,6 +133,7 @@ sealed class Video:IDisposable {
     return provider.CreateFromRaw(RawImageSpecification.Bgra32(W,H),buf);
  }
  public void Dispose(){
+    disposed=true;
     try{if(!proc.HasExited)proc.Kill(true);}catch{}
     proc.Dispose();view.Dispose();map.Dispose();
  }
@@ -130,6 +182,19 @@ public class Controller:IDisposable {
     var h=frame.Handle;
     return Unsafe.As<ImTextureID,IntPtr>(ref h);
  }}
+ internal string Failure=>loadError!=""?loadError:video?.Error??"";
+ internal string ScreenStatus {
+    get {
+       if(error!="" && (state==null||Now-received>5000))return "同步失败，请检查连接";
+       if(Failure!="")return Failure+"，点刷新重试";
+       if(Url!=""){
+          if(video?.Ready!=true)return video?.Stage??"正在准备播放器";
+          if(state.Phase=="loading")return $"等待成员就绪 {state.Ready}/{state.Members}";
+          if(state.Phase=="playing" && startAt>Now)return $"即将播放 {1+(startAt-Now)/1000} 秒";
+       }
+       return "";
+    }
+ }
  internal void Control(string cmd,string url="")=>Enqueue(cmd,url);
  internal void Toggle()=>Enqueue(Paused?"resume":"pause");
  internal void Seek(long t)=>Enqueue("seek","",t);
@@ -172,7 +237,7 @@ public class Controller:IDisposable {
     Reset();
     if(string.IsNullOrEmpty(url))return;
     if(!Link(url)){loadError="链接格式错误";return;}
-    try{video=new Video(pi.AssemblyLocation.DirectoryName,host.PlaybackDirectory,url,volume);}catch(Exception e){loadError=e.Message;}
+    try{video=new Video(pi.AssemblyLocation.DirectoryName,host.PlaybackDirectory,url,volume,host.YtDlpManager,host.Config.PreferredQuality);}catch(Exception e){loadError=e.Message;}
  }
  long Target()=>state==null?0:state.Pos+(state.Phase=="playing"?Math.Max(0,Now-startAt):0);
  void Tick(){
@@ -221,7 +286,7 @@ public class Controller:IDisposable {
     else draw.AddQuadFilled(A,B,C,D,0xff241c18);
  }
  void Draw(){
-    try{Tick();if(state!=null&&(!host.NativeScene||SimpleDisplay))foreach(var tv in state.Screens)Render(tv);}catch(Exception ex){error=ex.Message;}
+    try{Tick();if(state!=null&&(!host.NativeScene||(SimpleDisplay&&!host.EditingPlacement)))foreach(var tv in state.Screens)Render(tv);}catch(Exception ex){error=ex.Message;}
     if(!open)return;
     ImGui.SetNextWindowSize(new Vector2(530,650),ImGuiCond.FirstUseEver);
     bool visible=ImGui.Begin("XivCircle Studio  ·  同看###circle",ref open);
@@ -282,7 +347,7 @@ public class Controller:IDisposable {
     if(ImGui.Button("粘贴并排队")){input=ImGui.GetClipboardText()??"";Add();}
     ImGui.SameLine();if(ImGui.Button("加入列表"))Add();
     ImGui.SameLine();ImGui.TextUnformatted(status);
-    if(loadError!=""||video?.Error.Length>0)ImGui.TextUnformatted("加载失败 "+(video?.Error??loadError));
+    if(ScreenStatus!="")ImGui.TextUnformatted(ScreenStatus);
     if(ImGui.Button(s.Phase=="paused"?"继续":"暂停"))Enqueue(s.Phase=="paused"?"resume":"pause");
     ImGui.SameLine();if(ImGui.Button("下一条"))Enqueue("next");
     ImGui.SameLine();if(ImGui.Button("本机重同步")){if(video?.Ready!=true||video.End)Load(s.Url);else manual=true;}
@@ -335,7 +400,14 @@ public class Controller:IDisposable {
     }
  }
  int seekValue;
- void Add(){input=input.Trim();if(!Link(input)){status="请使用网页视频或直链";return;}Enqueue("add",input);input="";status="已提交";}
+ void Add(){
+    input=input.Trim();
+    if(!Link(input)){status="请使用网页视频或直链";host.PrintErrorChat("[同看] "+status);return;}
+    if(key==""||todo.Count>=32){status="暂时无法提交，请稍后重试";host.PrintErrorChat("[同看] "+status);return;}
+    if(input==Url && Failure!=""){Reload();input="";status="正在本机重试";return;}
+    Enqueue("add",input);input="";status="已提交";
+    host.PrintChat(Url==""?"[同看] 已提交，正在等待服务器响应。":"[同看] 已提交到播放列表。");
+ }
  void SaveScreen()=>Enqueue("save","",0,new Screen(editId,pos.X,pos.Y,pos.Z,width,width*9/16,rot.X,rot.Y,rot.Z));
  public void Dispose(){
     pi.UiBuilder.Draw-=Draw;pi.UiBuilder.OpenMainUi-=Show;if(ownsCommand)commands.RemoveHandler("/circle");

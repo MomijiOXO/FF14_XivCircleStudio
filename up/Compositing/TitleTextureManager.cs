@@ -217,7 +217,7 @@ namespace XivMediaPlayer.Compositing
             };
 
             var titleRect = new RectangleF(panelX + 6, panelY + 7, panelWidth - 12, 18);
-            gfx.DrawString(Translation.Get("Loading"), titleFont, textBrush, titleRect, centerFormat);
+            gfx.DrawString("播放状态", titleFont, textBrush, titleRect, centerFormat);
 
             float barX = panelX + 20;
             float barY = panelY + panelHeight - 13;
@@ -241,7 +241,7 @@ namespace XivMediaPlayer.Compositing
             float panelX = (width - panelWidth) * 0.5f;
             float panelY = (height - panelHeight) * 0.5f - (10f * height / 540f);
 
-            using var subFont = new Font("Arial", 9, FontStyle.Regular, GraphicsUnit.Pixel);
+            using var subFont = new Font("Microsoft YaHei UI", 11, FontStyle.Regular, GraphicsUnit.Pixel);
             using var subBrush = new SolidBrush(Color.FromArgb(220, 210, 210, 210));
             var centerFormat = new StringFormat
             {

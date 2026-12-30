@@ -3,7 +3,7 @@ from pathlib import Path
 import importlib.util, os, subprocess as sp, threading, http.server, tempfile, uuid, time, mmap, json, urllib.request
 root=Path(__file__).resolve().parent
 p=Path(os.environ["APPDATA"])/"XIVLauncherCN"
-old=p/"installedPlugins/XivCircleStudio/0.3.2.0"
+old=max((d for d in (p/"installedPlugins/XivCircleStudio").iterdir() if (d/"ffmpeg.exe").exists()),key=lambda d:d.stat().st_mtime)
 lib=Path(os.getenv("CIRCLE_TEST_VLC",str(p/"pluginConfigs/XivCircleStudio/Dependencies/libvlc/win-x64")))
 spec=importlib.util.spec_from_file_location("circle",root/"server/circle.py")
 c=importlib.util.module_from_spec(spec)
@@ -43,14 +43,14 @@ with tempfile.TemporaryDirectory() as d:
  a=Client();b=Client()
  try:
     a.poll();b.poll();a.poll("add");b.poll()
-    a.send(url)
+    a.send(url);a.send("v 0")
     start=time.monotonic()
     while not a.ready and time.monotonic()-start<30:
         b.poll();a.poll();time.sleep(.3)
     assert a.ready and a.poll()["phase"]=="loading"
     time.sleep(.6)
     assert a.state==4 and a.pos<250
-    b.send(url)
+    b.send(url);b.send("v 0")
     for _ in range(220):
         a.poll();b.poll()
         if a.started and b.started:break

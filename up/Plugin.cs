@@ -527,6 +527,8 @@ namespace XivMediaPlayer
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         private static extern IntPtr GetForegroundWindow();
 
+        private bool _placementCaptureRequested;
+        internal bool EditingPlacement => IsScreenPlacementEditingActive();
         private IntPtr _mainWindowHandle;
         private IDisposable _cefBrowserHandle;
         private Stopwatch _streamSetCooldown = new Stopwatch();
@@ -1581,7 +1583,7 @@ namespace XivMediaPlayer
         /// <summary>
         /// True while yt-dlp is resolving or VLC has not produced the first video frame yet.
         /// </summary>
-        public bool IsMediaLoading => ComputeIsMediaLoading();
+        public bool IsMediaLoading => Shared ? Circle.ScreenStatus.Length > 0 : ComputeIsMediaLoading();
 
         private string _cachedMediaLoadingMessage = string.Empty;
         private long _cachedMediaLoadingMessageTick;
@@ -1595,7 +1597,7 @@ namespace XivMediaPlayer
         /// <summary>
         /// Human-readable buffering status for the loading overlay.
         /// </summary>
-        public string MediaLoadingMessage => GetMediaLoadingMessage();
+        public string MediaLoadingMessage => Shared ? Circle.ScreenStatus : GetMediaLoadingMessage();
 
         /// <summary>
         /// Animated 0–1 value for an indeterminate loading bar (ping-pong).
@@ -2876,7 +2878,7 @@ namespace XivMediaPlayer
         {
             if (_pendingPlacementSyncLocationKey == null) return;
             if (DateTime.UtcNow < _pendingPlacementSyncDueAt) return;
-            if (CurrentTvPlacement != null && Drafts.IsSaving(CurrentTvPlacement.Id)) return;
+            if (_placementManipulator.IsDragging || (CurrentTvPlacement != null && Drafts.IsSaving(CurrentTvPlacement.Id))) return;
 
             string key = _pendingPlacementSyncLocationKey;
             _pendingPlacementSyncLocationKey = null;
@@ -3705,12 +3707,15 @@ namespace XivMediaPlayer
             BannerPlacement? banner = null;
             if (selectedType == Compositing.PlacementManipulator.TargetType.Tv)
             {
-                tv = _roomTvPlacements.FirstOrDefault(t => t.Id == selectedId) ?? CurrentTvPlacement;
+                tv = _roomTvPlacements.FirstOrDefault(t => t.Id == selectedId && t.LocationKey == locationKey);
                 if (tv == null) return;
 
                 CopyTransformToTv(tv, transform);
                 tv.BypassLock = bypassLock;
                 UpsertRoomTv(tv);
+                _pendingPlacementSyncLocationKey = null;
+                if (string.IsNullOrWhiteSpace(_config.ServerUrl)) return;
+                if (Drafts.Contains(tv.Id)) { FlushPlacementServerSync(); return; }
             }
             else
             {
@@ -3896,7 +3901,7 @@ namespace XivMediaPlayer
 
             RunOnFrameworkThread(() =>
             {
-                if (_disposed || generation != Interlocked.Read(ref _placementGeneration)
+                if (_disposed || _placementManipulator.IsDragging || generation != Interlocked.Read(ref _placementGeneration)
                     || primaryKey != GetLocationKey()) return;
                 _nearbyTvs = nearbyCopy;
                 bool preferLocalPlacements = ShouldPreferLocalPlacementEdits();
@@ -4930,7 +4935,10 @@ namespace XivMediaPlayer
             DisableOrphanWorldScreen();
             var roomTvsToRender = GetRoomTvsForPrimaryLocation();
             var roomBannersToRender = new List<Networking.Models.BannerPlacement>();
-            bool shouldRenderWorldVideo = (!Shared || !Circle.SimpleDisplay) && _worldRenderer != null && _clientState.IsLoggedIn
+            if (_placementManipulator.IsDragging && (!IsScreenPlacementEditingActive()
+                || GetForegroundWindow() != _mainWindowHandle || (GetAsyncKeyState(0x01) & 0x8000) == 0))
+                _placementManipulator.EndDrag();
+            bool shouldRenderWorldVideo = (!Shared || !Circle.SimpleDisplay || IsScreenPlacementEditingActive()) && _worldRenderer != null && _clientState.IsLoggedIn
                 && (roomTvsToRender.Count > 0 || roomBannersToRender.Count > 0);
 
             // World-space video rendering
@@ -5099,7 +5107,12 @@ namespace XivMediaPlayer
                         SyncPlacementManipulatorFromWorkingTransform();
                         BuildPlacementPickables(roomTvsToRender, roomBannersToRender);
 
-                        bool allowPlacementInput = _placementManipulator.IsDragging || !imguiWantsMouse;
+                        // WantCaptureMouse can be our own request from the previous frame.
+                        // Always give actual UI windows priority until a world drag starts.
+                        bool overUi = ImGui.IsWindowHovered(ImGuiHoveredFlags.AnyWindow) || ImGui.IsAnyItemActive();
+                        bool allowPlacementInput = hasFocus && (_placementManipulator.IsDragging ||
+                            (!overUi && !isRightMousePressed && (!imguiWantsMouse || _placementCaptureRequested)));
+                        _placementCaptureRequested = false;
                         if (allowPlacementInput)
                         {
                             housingPlacementEdit = _placementManipulator.HandleInput(
@@ -5118,12 +5131,17 @@ namespace XivMediaPlayer
                                 _placementPickables) || _placementManipulator.IsDragging;
                         }
 
-                        if (housingPlacementEdit || _placementManipulator.IsDragging)
+                        // Request capture before the press, then continuously until release.
+                        // Do not toggle the shared ImGui output flag during placement.
+                        if (allowPlacementInput && (housingPlacementEdit || _placementManipulator.IsDragging ||
+                            (!isLeftMousePressed && (hoveredTv != null || _placementManipulator.HoveringHandle))))
                         {
                             _clickStartedOnTv = false;
-                            ImGui.GetIO().WantCaptureMouse = true;
+                            _placementCaptureRequested = true;
+                            ImGui.SetNextFrameWantCaptureMouse(true);
                         }
                     }
+                    else _placementCaptureRequested = false;
 
                     bool isOnTv = uv.X >= 0 && uv.X <= 1 && uv.Y >= 0 && uv.Y <= 1;
                     if (isMouseClicked)
@@ -5320,7 +5338,8 @@ namespace XivMediaPlayer
                                 // Paste (0.85 - 0.89)
                                 else if (uv.X >= 0.85f && uv.X <= 0.89f)
                                 {
-                                    if (_playerObject != null)
+                                    if (Shared) Circle.Submit(ImGui.GetClipboardText() ?? "");
+                                    else if (_playerObject != null)
                                     {
                                         PrintVerbose("[同看] Reading clipboard...");
                                         Thread thread = new Thread(() =>
@@ -5523,7 +5542,7 @@ namespace XivMediaPlayer
                                     _worldRenderer.ResetCornerStabilization();
                                     var tvTransform = ResolveTvRenderTransform(tv);
 
-                                    bool showOverlay = !screenPlacementEditing
+                                    bool showOverlay = (Shared && IsMediaLoading) || !screenPlacementEditing
                                         && (roomTvsToRender.Count == 1
                                         || (!string.IsNullOrEmpty(_interactionTvId) && tv.Id == _interactionTvId)
                                         || (hoveredTv != null && tv.Id == hoveredTv.Id));

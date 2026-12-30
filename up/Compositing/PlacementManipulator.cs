@@ -69,6 +69,7 @@ namespace XivMediaPlayer.Compositing
         public TargetType SelectedType => _selectedType;
         public string SelectedId => _selectedId;
         public bool HasSelection => _selectedType != TargetType.None;
+        public bool HoveringHandle => _hoverHandle != GizmoHandle.None;
         public bool IsDragging => _dragMode != DragMode.None;
         public WorldScreenTransform WorkingTransform => _workingTransform;
 
@@ -144,12 +145,9 @@ namespace XivMediaPlayer.Compositing
                     return true;
                 }
 
-                if (isMouseReleased)
-                {
-                    EndDrag();
-                }
-
-                return _dragMode != DragMode.None;
+                // A missed release frame must not leave the next press dragging the old target.
+                EndDrag();
+                return true;
             }
 
             if (HasSelection)
@@ -219,14 +217,14 @@ namespace XivMediaPlayer.Compositing
             string hint = IsDragging
                 ? _dragMode switch
                 {
-                    DragMode.MoveAxisX => "Moving on X (East/West)...",
-                    DragMode.MoveAxisY => "Moving on Y (Up/Down)...",
-                    DragMode.MoveAxisZ => "Moving on Z (North/South)...",
-                    DragMode.RotateYaw => "Rotating yaw...",
-                    DragMode.ScaleUniform => "Scaling...",
-                    _ => "Moving on screen plane..."
+                    DragMode.MoveAxisX => "沿 X 轴移动（东西）",
+                    DragMode.MoveAxisY => "沿 Y 轴移动（上下）",
+                    DragMode.MoveAxisZ => "沿 Z 轴移动（南北）",
+                    DragMode.RotateYaw => "正在旋转",
+                    DragMode.ScaleUniform => "正在缩放",
+                    _ => "正在移动屏幕"
                 }
-                : "Click to select • RGB arrows = move axis • Gold ring = yaw • Green corners = scale • Drag face = slide";
+                : "拖动屏幕平移  ·  彩色箭头沿轴移动  ·  金环旋转  ·  绿色角点缩放";
             drawList.AddText(hintPos, ImGui.ColorConvertFloat4ToU32(new Vector4(0.85f, 1f, 0.9f, 0.95f)), hint);
         }
 
@@ -465,7 +463,7 @@ namespace XivMediaPlayer.Compositing
             PreviewTransform();
         }
 
-        private void EndDrag()
+        public void EndDrag()
         {
             if (_dragMode == DragMode.None) return;
             _dragMode = DragMode.None;
