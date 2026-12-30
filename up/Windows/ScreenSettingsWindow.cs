@@ -407,13 +407,10 @@ namespace XivMediaPlayer.Windows {
       ImGui.TextColored(new Vector4(0.7f, 0.9f, 1f, 1f), Localize("Position"));
 
       ImGui.BeginDisabled(!Can(8));
-      bool posChanged = false;
-      posChanged |= ImGui.DragFloat("X##pos", ref _position.X, 0.05f, -1000f, 1000f, "%.2f");
-      bool savePos = ImGui.IsItemDeactivatedAfterEdit();
-      posChanged |= ImGui.DragFloat("Y##pos", ref _position.Y, 0.05f, -1000f, 1000f, "%.2f");
-      savePos |= ImGui.IsItemDeactivatedAfterEdit();
-      posChanged |= ImGui.DragFloat("Z##pos", ref _position.Z, 0.05f, -1000f, 1000f, "%.2f");
-      savePos |= ImGui.IsItemDeactivatedAfterEdit();
+      bool posChanged = false, savePos = false;
+      posChanged |= FineTune.Number("X##pos", ref _position.X, 0.05f, -1000f, 1000f, "%.2f", 0.01f, ref savePos);
+      posChanged |= FineTune.Number("Y##pos", ref _position.Y, 0.05f, -1000f, 1000f, "%.2f", 0.01f, ref savePos);
+      posChanged |= FineTune.Number("Z##pos", ref _position.Z, 0.05f, -1000f, 1000f, "%.2f", 0.01f, ref savePos);
 
       if (posChanged) {
         _transform.Position = _position;
@@ -422,29 +419,15 @@ namespace XivMediaPlayer.Windows {
         _onSave?.Invoke();
       }
 
-      float nudge = 0.25f;
-      if (ImGui.Button("\u2190##posX")) { _position.X -= nudge; _transform.Position = _position; _onSave?.Invoke(); }
-      ImGui.SameLine();
-      if (ImGui.Button("\u2192##posX")) { _position.X += nudge; _transform.Position = _position; _onSave?.Invoke(); }
-      ImGui.SameLine();
-      if (ImGui.Button("\u2193##posY")) { _position.Y -= nudge; _transform.Position = _position; _onSave?.Invoke(); }
-      ImGui.SameLine();
-      if (ImGui.Button("\u2191##posY")) { _position.Y += nudge; _transform.Position = _position; _onSave?.Invoke(); }
-      ImGui.SameLine();
-      if (ImGui.Button(Localize("Near##posZ"))) { _position.Z -= nudge; _transform.Position = _position; _onSave?.Invoke(); }
-      ImGui.SameLine();
-      if (ImGui.Button(Localize("Far##posZ"))) { _position.Z += nudge; _transform.Position = _position; _onSave?.Invoke(); }
-
       ImGui.Spacing();
       ImGui.Separator();
 
       ImGui.TextColored(new Vector4(0.7f, 0.9f, 1f, 1f), Localize("Rotation"));
 
-      bool rotChanged = false;
-      rotChanged |= ImGui.SliderFloat(Localize("Yaw##rot"), ref _rotation.X, -180f, 180f, "%.1f\u00b0");
-      bool saveRot = ImGui.IsItemDeactivatedAfterEdit();
-      rotChanged |= ImGui.SliderFloat(Localize("Pitch##rot"), ref _rotation.Y, -90f, 90f, "%.1f\u00b0");
-      saveRot |= ImGui.IsItemDeactivatedAfterEdit();
+      bool rotChanged = false, saveRot = false;
+      rotChanged |= FineTune.Number(Localize("Yaw##rot"), ref _rotation.X, 0f, -180f, 180f, "%.1f\u00b0", 1f, ref saveRot);
+      rotChanged |= FineTune.Number(Localize("Pitch##rot"), ref _rotation.Y, 0f, -90f, 90f, "%.1f\u00b0", 1f, ref saveRot);
+      if (FineTune.Pitch(ref _rotation.Y)) rotChanged = saveRot = true;
       if (rotChanged) {
         _transform.RotationDegrees = new Vector3(_rotation.Y, _rotation.X, 0);
       }
@@ -516,8 +499,8 @@ namespace XivMediaPlayer.Windows {
         ImGui.TextDisabled(Localize("Media aspect will apply once the banner loads."));
       }
 
-      bool scaleChanged = ImGui.DragFloat(Localize("Width##bannerScale"), ref _scale.X, 0.1f, 0.5f, 200f, "%.1f");
-      bool saveScale = ImGui.IsItemDeactivatedAfterEdit();
+      bool saveScale = false;
+      bool scaleChanged = FineTune.Number(Localize("Width##bannerScale"), ref _scale.X, 0.1f, 0.5f, 200f, "%.2f", 0.05f, ref saveScale);
       if (scaleChanged) {
         ApplyBannerScaleFromImageAspect();
         _transform.Scale = _scale;
@@ -548,14 +531,13 @@ namespace XivMediaPlayer.Windows {
       ImGui.SameLine();
       aspectChanged |= ImGui.RadioButton(Localize("Custom / Free"), ref _aspectRatio, 2);
 
-      bool scaleChanged = false;
+      bool scaleChanged = false, saveScale = false;
       if (_aspectRatio != 2) {
-        scaleChanged |= ImGui.DragFloat(Localize("Diagonal Size##scale"), ref _scale.X, 0.1f, 0.5f, 200f, "%.1f");
+        scaleChanged |= FineTune.Number(Localize("Diagonal Size##scale"), ref _scale.X, 0.1f, 0.5f, 200f, "%.2f", 0.05f, ref saveScale);
       } else {
-        scaleChanged |= ImGui.DragFloat(Localize("Width##scaleX"), ref _scale.X, 0.1f, 0.5f, 200f, "%.1f");
-        scaleChanged |= ImGui.DragFloat(Localize("Height##scaleY"), ref _scale.Y, 0.1f, 0.5f, 200f, "%.1f");
+        scaleChanged |= FineTune.Number(Localize("Width##scaleX"), ref _scale.X, 0.1f, 0.5f, 200f, "%.2f", 0.05f, ref saveScale);
+        scaleChanged |= FineTune.Number(Localize("Height##scaleY"), ref _scale.Y, 0.1f, 0.5f, 200f, "%.2f", 0.05f, ref saveScale);
       }
-      bool saveScale = ImGui.IsItemDeactivatedAfterEdit();
 
       if (aspectChanged || scaleChanged) {
         if (_aspectRatio != 2) {
@@ -589,8 +571,7 @@ namespace XivMediaPlayer.Windows {
           appearanceChanged = true;
           persistAppearance = true;
         }
-        appearanceChanged |= ImGui.SliderFloat(Localize("Opacity"), ref _opacity, 0.05f, 1.0f, "%.2f");
-        persistAppearance |= ImGui.IsItemDeactivatedAfterEdit();
+        appearanceChanged |= FineTune.Number(Localize("Opacity"), ref _opacity, 0f, 0.05f, 1.0f, "%.2f", 0.01f, ref persistAppearance);
         appearanceChanged |= ImGui.ColorEdit3(Localize("Screensaver Color"), ref _screensaverColor);
         persistAppearance |= ImGui.IsItemDeactivatedAfterEdit();
 
@@ -618,8 +599,7 @@ namespace XivMediaPlayer.Windows {
           }
         }
       } else {
-        appearanceChanged |= ImGui.SliderFloat(Localize("Opacity"), ref _opacity, 0.05f, 1.0f, "%.2f");
-        persistAppearance |= ImGui.IsItemDeactivatedAfterEdit();
+        appearanceChanged |= FineTune.Number(Localize("Opacity"), ref _opacity, 0f, 0.05f, 1.0f, "%.2f", 0.01f, ref persistAppearance);
       }
 
       if (appearanceChanged) {
@@ -661,10 +641,8 @@ namespace XivMediaPlayer.Windows {
         effectValuesChanged = true;
         persistEffects = true;
       }
-      effectValuesChanged |= ImGui.SliderFloat(Localize("Effect Intensity"), ref _effectIntensity, 0f, 2f, "%.2fx");
-      persistEffects |= ImGui.IsItemDeactivatedAfterEdit();
-      effectValuesChanged |= ImGui.SliderFloat(Localize("Effect Speed"), ref _effectSpeed, 0.1f, 3f, "%.1fx");
-      persistEffects |= ImGui.IsItemDeactivatedAfterEdit();
+      effectValuesChanged |= FineTune.Number(Localize("Effect Intensity"), ref _effectIntensity, 0f, 0f, 2f, "%.2fx", 0.01f, ref persistEffects);
+      effectValuesChanged |= FineTune.Number(Localize("Effect Speed"), ref _effectSpeed, 0f, 0.1f, 3f, "%.1fx", 0.1f, ref persistEffects);
 
       if (effectValuesChanged) {
         _transform.VisualEffectMode = _visualEffectMode;

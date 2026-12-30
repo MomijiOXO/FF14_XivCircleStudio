@@ -457,6 +457,8 @@ namespace XivMediaPlayer
         internal bool RuntimeReady => _dependencyManager.IsReady;
         internal bool NativeScene => _dependencyManager.IsReady && _hasBeenInitialized && _worldRenderer!=null;
         internal void StudioMenu(string action) => OnMediaCommand("/circle",action);
+        internal bool FloatOpen => _videoWindow.IsOpen;
+        internal void ResetFloat() => _videoWindow.ResetBounds();
         internal void ShowVideo()=>_videoWindow.IsOpen=true;
         internal void UseServer(string value,bool resetScope=false) {
             _config.ServerUrl=value;
@@ -644,7 +646,7 @@ namespace XivMediaPlayer
             RefreshDiagnosticReportEligibility();
 
             // Initialize yt-dlp manager
-            _ytDlpManager = new YtDlpManager(pluginDir, _config.PreferredQuality) { EnableSabrProxy = _config.EnableSabrProxy };
+            _ytDlpManager = new YtDlpManager(pluginDir, _config.PreferredQuality) { FollowSystemProxy = _config.FollowSystemProxy, EnableSabrProxy = _config.EnableSabrProxy };
             _ytDlpManager.OnStatusUpdate += (s, msg) =>
             {
                 _pluginLog.Info("[yt-dlp] " + msg);
@@ -708,7 +710,7 @@ namespace XivMediaPlayer
 
             // Create windows
             _windowSystem = new WindowSystem("XivCircleStudio");
-            _videoWindow = new VideoWindow(this, _pluginInterface, _textureProvider, _pluginLog);
+            _videoWindow = new VideoWindow(this, _textureProvider, _pluginLog);
             _settingsWindow = new SettingsWindow(this, FixWindowsVolume);
             _screenSettingsWindow = new ScreenSettingsWindow(
               this,
@@ -739,7 +741,7 @@ namespace XivMediaPlayer
             studioDeps = depUpdateManager;
             studioUpdate = new CommandManager(commandManager, _pluginLog, depUpdateManager);
 
-            _windowSystem.AddWindow(_videoWindow);
+
             _windowSystem.AddWindow(_settingsWindow);
             _windowSystem.AddWindow(_screenSettingsWindow);
             _windowSystem.AddWindow(_depthPreviewWindow);
@@ -762,7 +764,7 @@ namespace XivMediaPlayer
             _clientState.TerritoryChanged += OnTerritoryChanged;
             _clientState.Login += OnLogin;
             _clientState.Logout += OnLogout;
-            _videoWindow.WindowResized += OnVideoWindowResized;
+
 
             // Run initial restore (deferred to allow housing data to load if logging in directly to a house)
             Task.Run(async () =>
@@ -1402,7 +1404,7 @@ namespace XivMediaPlayer
             }
 
             _streamURLs = new string[] { url };
-            _videoWindow.IsOpen = _config.DefaultVideoOpen == 0;
+            if (_config.DefaultVideoOpen == 0) _videoWindow.IsOpen = true;
             if (_streamURLs.Length > 0)
             {
                 _playbackHasRenderedFrames = false;
@@ -1990,7 +1992,7 @@ namespace XivMediaPlayer
                         _lastStreamIsLive = urlWithoutQuery.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase);
                         _lastStreamObject = audioGameObject;
                         _streamURLs = new string[] { url };
-                        _videoWindow.IsOpen = _config.DefaultVideoOpen == 0;
+                        if (_config.DefaultVideoOpen == 0) _videoWindow.IsOpen = true;
 
                         string playUrl = url;
                         if (playUrl.StartsWith("http", StringComparison.OrdinalIgnoreCase))
@@ -2242,7 +2244,7 @@ namespace XivMediaPlayer
                         _lastStreamIsLive = isLive;
                         _lastStreamObject = audioGameObject;
                         _streamURLs = new string[] { resolvedStreamUrl };
-                        _videoWindow.IsOpen = _config.DefaultVideoOpen == 0;
+                        if (_config.DefaultVideoOpen == 0) _videoWindow.IsOpen = true;
 
                         int finalStartTimeMs = isLive ? 0 : startTimeMs;
                         if (isAutoSync && !isLive)
@@ -2332,7 +2334,7 @@ namespace XivMediaPlayer
                         {
                             try
                             {
-                                _mediaManager.ChangeStream(_lastStreamObject, _streamURLs[(int)_videoWindow.FeedType], _videoWindow.Size.Value.X);
+                                _mediaManager.ChangeStream(_lastStreamObject, _streamURLs[(int)_videoWindow.FeedType], _videoWindow.Width);
                             }
                             catch (Exception e)
                             {
@@ -2342,11 +2344,6 @@ namespace XivMediaPlayer
                     }
                 }
             }
-        }
-
-        private void OnVideoWindowResized(object sender, EventArgs e)
-        {
-            ChangeStreamQuality();
         }
 
         private void _mediaManager_OnNewMediaTriggered(object sender, EventArgs e)
@@ -2400,7 +2397,7 @@ namespace XivMediaPlayer
             {
                 _pluginLog.Information("[SABR] Buffer end reached while still downloading; resuming playback.");
                 long resumeMs = activeStream.Time;
-                _mediaManager.ChangeStream(_lastStreamObject, sabrPath!, _videoWindow.Size.Value.X, (int)resumeMs);
+                _mediaManager.ChangeStream(_lastStreamObject, sabrPath!, _videoWindow.Width, (int)resumeMs);
                 return;
             }
 
@@ -4935,6 +4932,7 @@ namespace XivMediaPlayer
             _videoWindow.UpdateFrame();
 
             _windowSystem.Draw();
+            _videoWindow.Draw();
 
             DisableOrphanWorldScreen();
             var roomTvsToRender = GetRoomTvsForPrimaryLocation();
@@ -5332,7 +5330,7 @@ namespace XivMediaPlayer
                                 // Lock (0.80 - 0.84)
                                 else if (uv.X >= 0.80f && uv.X <= 0.84f)
                                 {
-                                    PrintChat("XivCircle Studio · 屏幕分类："+Circle.Category);
+                                    PrintChat("XivCircle Studio · 屏幕分类："+(Circle.Private?"小组":"公开"));
                                 }
                                 // Paste (0.85 - 0.89)
                                 else if (uv.X >= 0.85f && uv.X <= 0.89f)
@@ -6733,7 +6731,7 @@ namespace XivMediaPlayer
             _clientState.TerritoryChanged -= OnTerritoryChanged;
             _clientState.Login -= OnLogin;
             _clientState.Logout -= OnLogout;
-            _videoWindow.WindowResized -= OnVideoWindowResized;
+
             if (_mediaManager != null)
             {
                 _mediaManager.OnErrorReceived -= OnMediaError;

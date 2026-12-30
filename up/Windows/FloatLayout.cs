@@ -1,0 +1,15 @@
+using System;
+using System.Numerics;
+
+namespace XivMediaPlayer.Windows;
+
+internal static class FloatLayout {
+    internal static (Vector2 Pos,Vector2 Size) Fit(Vector2 screen,float x,float y,float width,float aspect){
+        if(!float.IsFinite(aspect)||aspect<=0)aspect=16f/9;
+        float limit=Math.Min(screen.X,screen.Y*aspect);
+        width=Math.Clamp(float.IsFinite(width)?width:480,Math.Min(160,limit),limit);
+        var size=new Vector2(width,width/aspect);
+        var pos=new Vector2(float.IsFinite(x)?x:32,float.IsFinite(y)?y:72);
+        return (Vector2.Clamp(pos,Vector2.Zero,Vector2.Max(Vector2.Zero,screen-size)),size);
+    }
+}

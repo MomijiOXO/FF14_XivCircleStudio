@@ -72,7 +72,8 @@ namespace XivMediaPlayer.Windows
             ImGui.Separator();
 
             float volume = _plugin.Config.LivestreamVolume;
-            if (ImGui.SliderFloat(Localize("Stream Volume"), ref volume, 0f, 3f))
+            bool saveVolume=false;
+            if (FineTune.Number(Localize("Stream Volume"), ref volume, 0f, 0f, 3f, "%.2f", 0.01f, ref saveVolume))
             {
                 _plugin.Config.LivestreamVolume = volume;
                 if (_plugin.MediaManager != null)
@@ -137,7 +138,7 @@ namespace XivMediaPlayer.Windows
             }
 
             int seekIncrement = _plugin.Config.SeekIncrementSeconds;
-            if (ImGui.SliderInt(Localize("Seek Increment (seconds)"), ref seekIncrement, 1, 60))
+            if (FineTune.Integer(Localize("Seek Increment (seconds)"), ref seekIncrement, 1, 60, out _, out _))
             {
                 _plugin.Config.SeekIncrementSeconds = seekIncrement;
                 _plugin.Config.Save();
@@ -254,6 +255,15 @@ namespace XivMediaPlayer.Windows
                 _plugin.Config.PreferredQuality = qualityValues[currentQualityIdx];
                 _plugin.Config.Save();
             }
+
+            bool followProxy = _plugin.Config.FollowSystemProxy;
+            if (ImGui.Checkbox("跟随 Windows 系统代理", ref followProxy))
+            {
+                _plugin.Config.FollowSystemProxy = followProxy;
+                if (_plugin.YtDlpManager != null) _plugin.YtDlpManager.FollowSystemProxy = followProxy;
+                _plugin.Config.Save();
+            }
+            ImGui.TextWrapped("用于网页解析和同看 Iwara 单文件播放。支持 Clash 系统 HTTP 代理，关闭后沿用原有网络设置。");
 
             bool sabrProxy = _plugin.Config.EnableSabrProxy;
             if (ImGui.Checkbox(Localize("YouTube SABR mode (recommended for videos)"), ref sabrProxy))

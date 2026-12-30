@@ -12,7 +12,7 @@ $extra+=@($libs|ForEach-Object {"/r:$($_.FullName)"})
 $extra+=@('System.Windows.Forms','System.Windows.Forms.Primitives','System.Drawing.Common','Microsoft.Win32.SystemEvents','System.Private.Windows.Core','System.Private.Windows.GdiPlus'|ForEach-Object {"/r:$desk\$_.dll"})
 $all=@(Get-ChildItem up -Recurse -Filter '*.cs'|Where-Object Name -notin @('ControllerService.cs','EmulationClient.cs','DiscordAuthClient.cs','WatchPartyWindow.cs','script.cs','Scratch.cs') |ForEach-Object FullName)
 New-Item -Force -Type Directory bin/worker|Out-Null
-dotnet $Compiler /nologo /unsafe /optimize /platform:x64 /target:exe /out:bin/worker/CirclePlayer.dll $refs src/Player.cs
+dotnet $Compiler /nologo /unsafe /optimize /platform:x64 /target:exe /out:bin/worker/CirclePlayer.dll $refs src/Player.cs src/IwaraInput.cs core/YtDlp/MediaProxy.cs
 if($LASTEXITCODE){throw 'Player build failed'}
 $cef="$env:APPDATA\XIVLauncherCN\pluginConfigs\XivMediaPlayer\Dependencies\cef"
 $cefrefs='CefSharp','CefSharp.Core','CefSharp.OffScreen'|ForEach-Object {"/r:$cef\$_.dll"}

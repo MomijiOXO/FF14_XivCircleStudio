@@ -99,6 +99,10 @@ namespace XivMediaPlayer
 
         public float LivestreamVolume { get => _livestreamVolume; set => _livestreamVolume = value; }
 
+        public bool FloatLocked { get; set; }
+        public float FloatX { get; set; } = 32;
+        public float FloatY { get; set; } = 72;
+        public float FloatWidth { get; set; } = 480;
         public int DefaultVideoOpen { get => _defaultVideoOpen; set => _defaultVideoOpen = value; }
 
 
@@ -137,6 +141,7 @@ namespace XivMediaPlayer
 
         public int PreferredQuality { get; set; } = 720;
 
+        public bool FollowSystemProxy { get; set; } = true;
         public bool EnableSabrProxy { get; set; } = true;
 
 

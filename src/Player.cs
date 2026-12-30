@@ -105,12 +105,23 @@ unsafe class Player {
  }
  static string userAgent="",referer="";
  static int initialVolume=50;
+ static IwaraInput OpenIwara(string page,string[] streams,bool enabled){
+    if(!enabled||streams.Length!=1||!Uri.TryCreate(page,UriKind.Absolute,out var site)||
+       !(site.Host=="iwara.tv"||site.Host.EndsWith(".iwara.tv",StringComparison.OrdinalIgnoreCase))||
+       !Uri.TryCreate(streams[0],UriKind.Absolute,out var media)||media.Scheme is not ("http" or "https")||
+       media.AbsolutePath.EndsWith(".m3u8",StringComparison.OrdinalIgnoreCase)||
+       media.AbsolutePath.EndsWith(".mpd",StringComparison.OrdinalIgnoreCase))return null;
+    string proxy=MediaPlayerCore.YtDlp.MediaProxy.Resolve(streams[0],true);
+    return proxy==""?null:new IwaraInput(streams[0],proxy,userAgent,referer);
+ }
  static void Main(string[] args){
    try{
     Console.InputEncoding=Encoding.UTF8;
     var url=Console.ReadLine();
     Task.Run(()=>{string line;while((line=Console.ReadLine())!=null){if(line=="exit")Environment.Exit(0);input.Enqueue(line);}Environment.Exit(0);});
-    var urls=Resolve(url,int.TryParse(args[2],out var height)?height:720);
+    bool live=url.EndsWith("#xcs-live",StringComparison.Ordinal);
+    var urls=live?new[]{url[..^9]}:Resolve(url,int.TryParse(args[2],out var height)?height:720);
+    if(live&&new Uri(urls[0]).Scheme is not ("http" or "https"))throw new Exception("scheme");
     Console.WriteLine("stage buffer");
     using var map=MemoryMappedFile.OpenExisting(args[0]);
     using var view=map.CreateViewAccessor();
@@ -118,6 +129,8 @@ unsafe class Player {
     frame=(byte*)NativeMemory.AlignedAlloc(Size+W*4*32,64);
     var dll=NativeLibrary.Load(Path.Combine(args[1],"libvlc.dll"));
     NativeLibrary.SetDllImportResolver(typeof(Player).Assembly,(name,asm,path)=>name==V?dll:0);
+    using var iwara=OpenIwara(url,urls,args.Length>3 && args[3]=="system");
+    if(iwara!=null){urls[0]=iwara.LocalUrl;referer="";userAgent="";}
     var inst=libvlc_new(0,0);if(inst==0)throw new Exception("vlc");
     var m=libvlc_media_new_location(inst,urls[0]);if(m==0)throw new Exception("media");
     void Opt(string a)=>libvlc_media_add_option(m,":"+a);
@@ -138,18 +151,18 @@ unsafe class Player {
       int st=libvlc_media_player_get_state(p);
       if(st==7)throw new Exception("decode");
       if(st==6){if(!ready)throw new Exception("decode");Console.WriteLine("end");Thread.Sleep(Timeout.Infinite);}
-      if(!hold && Volatile.Read(ref frames)>0 && st==3){libvlc_media_player_set_pause(p,1);hold=true;}
+      if(!hold && Volatile.Read(ref frames)>0 && st==3){if(live)ready=true;else libvlc_media_player_set_pause(p,1);hold=true;}
       if(hold && !ready && st==4)ready=true;
       if(!ready && time.ElapsedMilliseconds>30000)throw new Exception("buffer");
       while(input.TryDequeue(out var line)){
         var a=line.Split(' ');
         if(a[0]=="v"){vol=Math.Clamp(int.Parse(a[1]),0,100);if(running)libvlc_audio_set_volume(p,vol);}
         if(!ready)continue;
-        if(a[0]=="seek" && libvlc_media_player_is_seekable(p)!=0)libvlc_media_player_set_time(p,long.Parse(a[1]));
-        if(a[0]=="play" && !running){libvlc_media_player_set_pause(p,0);libvlc_audio_set_volume(p,vol);running=true;}
-        if(a[0]=="pause" && running){libvlc_media_player_set_pause(p,1);running=false;}
+        if(!live && a[0]=="seek" && libvlc_media_player_is_seekable(p)!=0)libvlc_media_player_set_time(p,long.Parse(a[1]));
+        if(a[0]=="play" && !running){if(!live)libvlc_media_player_set_pause(p,0);libvlc_audio_set_volume(p,vol);running=true;}
+        if(a[0]=="pause" && running){if(live)libvlc_audio_set_volume(p,0);else libvlc_media_player_set_pause(p,1);running=false;}
       }
-      if(time.ElapsedMilliseconds-last>=200){last=time.ElapsedMilliseconds;Console.WriteLine($"{(ready?"ready":"load")} {libvlc_media_player_get_time(p)} {libvlc_media_player_get_length(p)} {st}");}
+      if(time.ElapsedMilliseconds-last>=200){last=time.ElapsedMilliseconds;Console.WriteLine($"{(ready?"ready":"load")} {libvlc_media_player_get_time(p)} {(live?0:libvlc_media_player_get_length(p))} {st}");}
       Thread.Sleep(12);
     }
    }catch(Exception ex){Console.WriteLine("error "+(ex.GetType()==typeof(Exception)?ex.Message:ex.GetType().Name));Environment.Exit(1);}

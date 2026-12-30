@@ -73,6 +73,7 @@ namespace MediaPlayerCore.YtDlp
         private int _preferredMaxHeight;
         private readonly object _lock = new object();
 
+        public bool FollowSystemProxy { get; set; } = true;
         public bool EnableSabrProxy { get; set; } = true;
         private HttpListener? _sabrProxyListener;
         private Thread? _sabrProxyThread;
@@ -995,7 +996,7 @@ namespace MediaPlayerCore.YtDlp
             try
             {
                 string result = await RunYtDlp(
-                    $"--no-download --no-playlist --print title --print duration --print uploader --print filesize_approx \"{url}\"");
+                    url, $"--no-download --no-playlist --print title --print duration --print uploader --print filesize_approx \"{url}\"");
                 if (string.IsNullOrWhiteSpace(result)) return null;
 
                 var lines = result.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
@@ -1046,7 +1047,7 @@ namespace MediaPlayerCore.YtDlp
 
             try
             {
-                string result = await RunYtDlp($"--dump-json --no-download --no-playlist \"{url}\"");
+                string result = await RunYtDlp(url, $"--dump-json --no-download --no-playlist \"{url}\"");
                 if (!string.IsNullOrEmpty(result))
                 {
                     var firstJsonLine = result.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
@@ -1158,7 +1159,7 @@ namespace MediaPlayerCore.YtDlp
             try
             {
                 OnStatusUpdate?.Invoke(this, "Updating yt-dlp...");
-                string result = await RunYtDlp("-U", withCommonArgs: false);
+                string result = await RunYtDlp("", "-U", withCommonArgs: false);
                 OnStatusUpdate?.Invoke(this, "yt-dlp update complete.");
                 return true;
             } catch (Exception e)
@@ -1296,7 +1297,7 @@ namespace MediaPlayerCore.YtDlp
         {
             try
             {
-                string result = await RunYtDlp($"--get-url -f \"{format}\" \"{url}\"");
+                string result = await RunYtDlp(url, $"--get-url -f \"{format}\" \"{url}\"");
                 return result?.Trim().Split('\n').FirstOrDefault()?.Trim();
             } catch
             {
@@ -1487,7 +1488,7 @@ namespace MediaPlayerCore.YtDlp
                 try
                 {
                     string result = await RunYtDlp(
-                        $"--no-playlist -j -f \"{formatArg}\" \"{url}\"",
+                        url, $"--no-playlist -j -f \"{formatArg}\" \"{url}\"",
                         isLiveYouTube: true);
                     YtDlpMetadata? info = TryParseYtDlpJson(result);
                     string? playbackUrl = info?.PlaybackUrl;
@@ -1514,8 +1515,16 @@ namespace MediaPlayerCore.YtDlp
             return null;
         }
 
+        private string ProxyArgs(string url)
+        {
+            if (!FollowSystemProxy || url == "") return "";
+            string endpoint = MediaProxy.Resolve(url, true);
+            OnStatusUpdate?.Invoke(this, endpoint == "" ? "未选中系统 HTTP 代理，沿用默认网络设置" : "已为本次解析指定 Windows 系统代理");
+            return endpoint == "" ? "" : $"--proxy \"{endpoint}\" ";
+        }
+
         private async Task<string> RunYtDlp(
-            string arguments,
+            string url, string arguments,
             bool withCommonArgs = true,
             bool isLiveYouTube = false,
             string? forceYouTubeClient = null)
@@ -1523,7 +1532,7 @@ namespace MediaPlayerCore.YtDlp
             return await Task.Run(() =>
             {
                 // Inject cookies if available (e.g. from VRCVideoCacher browser extension)
-                string fullArgs = (withCommonArgs ? BuildCommonArgs(isLiveYouTube, forceYouTubeClient) : "") + arguments;
+                string fullArgs = ProxyArgs(url) + (withCommonArgs ? BuildCommonArgs(isLiveYouTube, forceYouTubeClient) : "") + arguments;
                 var psi = new ProcessStartInfo
                 {
                     FileName = _ytDlpPath,
@@ -1755,7 +1764,7 @@ namespace MediaPlayerCore.YtDlp
             try
             {
                 string result = await RunYtDlp(
-                    $"--no-playlist --get-url -f \"{formatArg}\" \"{url}\"",
+                    url, $"--no-playlist --get-url -f \"{formatArg}\" \"{url}\"",
                     isLiveYouTube: isLiveYouTube,
                     forceYouTubeClient: forceYouTubeClient);
                 string[]? streamUrls = ParseStreamUrls(result);
@@ -1788,7 +1797,7 @@ namespace MediaPlayerCore.YtDlp
             try
             {
                 string result = await RunYtDlp(
-                    $"--no-playlist -j -f \"{formatArg}\" \"{url}\"",
+                    url, $"--no-playlist -j -f \"{formatArg}\" \"{url}\"",
                     isLiveYouTube: isLiveYouTube,
                     forceYouTubeClient: forceYouTubeClient);
                 YtDlpMetadata? info = TryParseYtDlpJson(result);
@@ -1998,7 +2007,7 @@ namespace MediaPlayerCore.YtDlp
             {
                 OnStatusUpdate?.Invoke(this, "Checking if YouTube link is live...");
                 string result = await RunYtDlp(
-                    $"--no-download --no-playlist --print live_status --print is_live \"{url}\"");
+                    url, $"--no-download --no-playlist --print live_status --print is_live \"{url}\"");
                 var lines = result
                     .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
                     .Select(l => l.Trim())
@@ -2243,7 +2252,7 @@ namespace MediaPlayerCore.YtDlp
                 return session;
             }
 
-            string fullArgs = BuildSabrDownloadArgs(url, isLive, session.OutputTemplate);
+            string fullArgs = ProxyArgs(url) + BuildSabrDownloadArgs(url, isLive, session.OutputTemplate);
             var psi = new ProcessStartInfo
             {
                 FileName = _ytDlpPath,
