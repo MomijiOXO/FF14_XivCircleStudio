@@ -168,7 +168,7 @@ namespace XivMediaPlayer.Localization
             ["Server Sync"] = "服务器同步",
             ["Help & Support"] = "帮助与支持",
             ["Tutorial Video (How to Place TVs)"] = "屏幕放置教程",
-            ["Support the Developer on Ko-fi"] = "在 Ko-fi 上支持原作者",
+            ["Support the Developer on Ko-fi"] = "在Ko-fi支持原开发者",
             ["Error reports"] = "错误报告",
             ["If something isn't working, you can send recent plugin warnings and errors from your Dalamud log. Only XivMediaPlayer messages are included, not your whole log file."] = "发送最近的插件警告和错误。",
             ["Detected {0} recent issue(s)."] = "检测到 {0} 个问题。",

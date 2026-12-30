@@ -24,7 +24,7 @@ using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Bindings.ImGui;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using MediaPlayerCore.Compositing;
-[assembly:System.Reflection.AssemblyVersion("0.3.6.0")]
+[assembly:System.Reflection.AssemblyVersion("0.3.7.0")]
 namespace XivCircle;
 [Serializable] public class Settings:IPluginConfiguration {
  public int Version{get;set;}=1;

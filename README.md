@@ -1,10 +1,16 @@
-# XivCircle Studio 同看 0.3.6
+# XivCircle Studio 同看 0.3.7
 
 XivCircle Studio 同看基于 Sebane1 开发的 [XivMediaPlayer](https://github.com/Sebane1/XivMediaPlayer) 修改而来，方便朋友们在《最终幻想 XIV》里一起看视频。感谢 Sebane1 和原项目贡献者的开源工作。
 
 同看沿用了原版的世界屏幕渲染、摆放工具和网页视频解析器，并针对多人观影增加了自建服务器同步、按提交顺序排队和等待成员就绪后开播等功能。每位成员的电脑负责解析和播放视频，服务器负责同步屏幕位置、播放列表和进度。
 
 适用于国服卫月 API 15、Windows x64 和 .NET 10。修改后的源码按 [AGPL-3.0](LICENSE) 提供。
+
+## 贡献者
+
+- [Sebane1](https://github.com/Sebane1) 和 [XivMediaPlayer 贡献者](https://github.com/Sebane1/XivMediaPlayer/graphs/contributors) 开发了原版播放器和世界屏幕功能。
+- [MomijiOXO](https://github.com/MomijiOXO) 负责同看的功能设计、游戏内测试和项目维护。
+- [Codex](https://openai.com/codex/)（OpenAI 的 AI 编程助手）协助编写同步播放和屏幕交互代码、排查问题并编写回归测试。
 
 ## 安装
 
@@ -37,4 +43,4 @@ https://momijioxo.github.io/plugins/all
  
 ## 开发与自建服务
 
-server 目录仅供自建服务器，普通玩家无需运行。服务重启会清空内存状态，部署前请查看 server/README.md。源码中 up 和 core 为原版播放器及渲染适配，src/Plugin.cs 为同看控制器，src/Player.cs 为独立播放进程。本版于 2026-12-29 修改了上述组件。构建需安装 .NET 10 SDK 和桌面运行库、卫月 API 15 以及 XivMediaPlayer 0.1.7.6 开发依赖和原版运行库，执行 .\build.ps1 后运行 .\Prepare-Studio.ps1。使用 Python 3 运行 test_pair.py 可验证两个本地播放器的等待、起播和暂停。
+server 目录仅供自建服务器，普通玩家无需运行。服务重启会清空内存状态，部署前请查看 server/README.md。源码中 up 和 core 为原版播放器及渲染适配，src/Plugin.cs 为同看控制器，src/Player.cs 为独立播放进程。2026-12-29 修改了上述组件。2026-12-30 更新了 Ko-fi 按钮文案和贡献者说明。构建需安装 .NET 10 SDK 和桌面运行库、卫月 API 15 以及 XivMediaPlayer 0.1.7.6 开发依赖和原版运行库，执行 .\build.ps1 后运行 .\Prepare-Studio.ps1。使用 Python 3 运行 test_pair.py 可验证两个本地播放器的等待、起播和暂停。
