@@ -1,0 +1,34 @@
+name: Release Studio 0.4.1
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-041.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'MomijiOXO/FF14_XivCircleStudio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and import 0.4.1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha256sum -c <<'CHECK'
+          e76b4fc12d55c4e84bb5017912ad5cb5b6ede31ea0398a35f7b15156cb98544d  XivCircleStudio-0.4.1-source.zip
+          469fc50f65feb6dab311a9ca60975fb9dc8d9d17d7cbbf16b81bb70e9a066faa  XivCircleStudio-0.4.1.zip
+          CHECK
+          unzip -oq XivCircleStudio-0.4.1-source.zip
+          unzip -p XivCircleStudio-0.4.1.zip XivCircleStudio.json | jq -e --slurpfile feed repo.json '.AssemblyVersion=="0.4.1.0" and .AssemblyVersion==$feed[0][0].AssemblyVersion and .IconUrl!=null and .IconUrl==$feed[0][0].IconUrl'
+          unzip -p XivCircleStudio-0.4.1.zip images/icon.png | cmp - images/icon.png
+          for f in server/test*.py; do python3 -B "$f"; done
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git rm --cached XivCircleStudio-0.4.1.zip XivCircleStudio-0.4.1-source.zip
+          git add README.md build.ps1 up src core server test*.cs repo.json
+          git commit -m 'Keep runtime dependencies outside version folders and wait for yt-dlp' -m 'Co-authored-by: Codex <noreply@openai.com>'
+          git push origin HEAD:main
+          gh release create v0.4.1 XivCircleStudio-0.4.1.zip XivCircleStudio-0.4.1-source.zip --target "$(git rev-parse HEAD)" --title 'XivCircle Studio 0.4.1' --notes '将 yt-dlp、Deno 和 YouTube 辅助组件移至同看配置目录的 Dependencies，避免 generational-cache 干扰卫月卸载或重装。网页解析等待 yt-dlp 下载，失败可在播放器设置 → 来源重试。旧版本残留阻止安装时请退出游戏并移出旧版本目录备份，保留 pluginConfigs。需要 cookies.txt 的用户请自行放入新依赖目录。对应源码见 XivCircleStudio-0.4.1-source.zip。'
