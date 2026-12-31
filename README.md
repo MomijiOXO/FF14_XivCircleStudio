@@ -1,4 +1,4 @@
-# XivCircle Studio 同看 0.4.5
+# XivCircle Studio 同看 0.4.5.1
 
 XivCircle Studio 同看基于 Sebane1 开发的 [XivMediaPlayer](https://github.com/Sebane1/XivMediaPlayer) 修改而来，方便朋友们在《最终幻想 XIV》里一起看视频。感谢 Sebane1 和原项目贡献者的开源工作。
 

@@ -10,8 +10,10 @@ internal static class ScreenSidebar {
     }
     internal static string Label(string scope,string note,string code,bool compact){
         if(string.IsNullOrEmpty(scope))return "公开";
-        if(!string.IsNullOrWhiteSpace(note))return "小组 · "+note.Trim();
-        if(string.IsNullOrWhiteSpace(code))return "小组";
-        return "小组 · "+(compact&&code.Length>4?code[..4]+"…":code);
+        if(!string.IsNullOrWhiteSpace(note))return note.Trim();
+        if(string.IsNullOrWhiteSpace(code))return "未获取组码";
+        return compact&&code.Length>4?code[..4]+"…":code;
     }
+    internal static string Entry(string screen,string owner,bool readOnly,bool wrapStatus=false)
+        =>screen+" · "+owner+(readOnly?(wrapStatus?"\n":"")+"（只读）":"");
 }

@@ -343,11 +343,16 @@ namespace XivMediaPlayer.Windows {
             var tv = roomTvs[i];
             bool other=_plugin.Shared && _plugin.Circle.OtherScreen(tv);
             bool hidden=_plugin.Shared&&!_plugin.Circle.ScreenVisible(tv);
-            string prefix=string.Format(Localize("Screen {0}"),i+1)+(hidden?"（只读） · ":" · ");
-            string full=prefix+(_plugin.Shared?_plugin.Circle.SidebarLabel(tv,false):"本地");
+            string screen=string.Format(Localize("Screen {0}"),i+1);
+            string full=ScreenSidebar.Entry(screen,_plugin.Shared?_plugin.Circle.SidebarLabel(tv,false):"本地",hidden);
             string label=full;
-            if(_plugin.Shared && ImGui.CalcTextSize(full).X>ImGui.GetContentRegionAvail().X)
-              label=prefix+_plugin.Circle.SidebarLabel(tv,true);
+            float availableWidth=ImGui.GetContentRegionAvail().X;
+            if(_plugin.Shared && ImGui.CalcTextSize(full).X>availableWidth){
+              string owner=_plugin.Circle.SidebarLabel(tv,true);
+              label=ScreenSidebar.Entry(screen,owner,hidden);
+              if(hidden && ImGui.CalcTextSize(label).X>availableWidth)
+                label=ScreenSidebar.Entry(screen,owner,true,true);
+            }
             bool selected = !other && !editingBanner && tv.Id == currentTvId;
             ImGui.BeginDisabled(other&&!_plugin.Circle.CanFocusScreen);
             ImGui.PushID(_plugin.Shared?_plugin.Circle.SidebarScope(tv)+"."+tv.Id:tv.Id);
@@ -386,7 +391,7 @@ namespace XivMediaPlayer.Windows {
 
       float width = ImGui.GetContentRegionAvail().X;
       var pos=ImGui.GetCursorScreenPos();
-      bool clicked = ImGui.Selectable("##screen", selected, ImGuiSelectableFlags.None, new Vector2(width, ImGui.GetTextLineHeight()));
+      bool clicked = ImGui.Selectable("##screen", selected, ImGuiSelectableFlags.None, new Vector2(width, ImGui.CalcTextSize(label).Y));
       ImGui.GetWindowDrawList().AddText(pos,ImGui.GetColorU32(ImGuiCol.Text),label);
       if(ImGui.IsItemHovered() && (label!=full || ImGui.CalcTextSize(full).X>width)){
         ImGui.BeginTooltip();
