@@ -73,18 +73,33 @@ with tempfile.TemporaryDirectory() as folder:
     assert len(public)==1 and public[0]['id']!='tv'
     manage(a,'transfer',id='',target=g,screen=public[0]['id'],location=loc)
     assert not c.dispatch('POST','/api/rooms/batch/tvs',[loc])[1]
-    manage(a,'kick',id=g,member=uid)
+    manage(b,'remove',403,id=g,member=uid)
+    manage(a,'remove',400,id=g,member=roster(a)['uid'])
+    # Old server databases may still have blocked rows. Keep them inert.
+    c.GROUPS.db.execute('CREATE TABLE IF NOT EXISTS blocked(g TEXT REFERENCES clubs ON DELETE CASCADE, uid TEXT, PRIMARY KEY(g,uid))')
+    manage(a,'remove',id=g,member=uid)
+    assert c.GROUPS.one('SELECT count(*) FROM blocked')[0]==0
     call(b,path+'/circle',{},403)
-    manage(b,'join',404,code=first['code'])
-    assert roster(b)['visible']==[] and details(a)['blocked'][0]['number']==num
-    manage(a,'unblock',id=g,member=uid)
+    assert roster(b)['visible']==[] and 'blocked' not in details(a)
+    assert len(details(a)['members'])==1 and details(a)['code']==first['code']
+    c.GROUPS.db.execute('INSERT INTO blocked VALUES(?,?)',(g,uid))
+    c.GROUPS.db.commit()
+    c.GROUPS.db.close()
+    c.GROUPS=Groups(db)
     manage(b,'join',code=first['code'])
     assert roster(b)['number']==num and details(b)['rights']==0
+    assert len(roster(b)['groups'])==7
+    manage(a,'unblock',400,id=g,member=uid)
+    grant(ADD)
+    manage(a,'kick',id=g,member=uid)
+    call(b,path+'/circle',{},403)
+    manage(b,'join',code=first['code'])
+    assert details(b)['rights']==0 and details(a)['code']==first['code']
     c.GROUPS.db.execute('DROP TABLE identities')
     c.GROUPS.db.close()
     c.GROUPS=Groups(db)
     assert len(details(b)['members'])==2
-    print('PASS migration, stable roster, collision retry, discovery, fixed code and unblock')
+    print('PASS migration, stable roster, collision retry, discovery, fixed code, ignored old blocks and immediate rejoin')
     manage(a,'disband',id=g)
     manage(a,'create',name='replacement')
     c.GROUPS.db.close()

@@ -24,7 +24,7 @@ public class GroupProfile {
         System.Text.Encoding.UTF8.GetBytes(Secret)))[..8].ToLowerInvariant();
 }
 internal record GroupMember(string Uid,string Nickname,int Rights,string Number="",bool Owner=false);
-internal record WatchGroup(string Id,string Name,bool Owner,int Rights,string Code,GroupMember[] Members,GroupMember[] Blocked=null);
+internal record WatchGroup(string Id,string Name,bool Owner,int Rights,string Code,GroupMember[] Members);
 internal record GroupList(WatchGroup[] Groups,string Selected,string Uid,string Number="",string[] Visible=null,int Version=0);
 
 public partial class Controller {
@@ -148,7 +148,7 @@ public partial class Controller {
                         assignmentNote="屏幕归属已更新，播放列表保留在原处";
                         host.UseServer(root,true);
                     }else groupNote=operation switch{
-                        "kick"=>"已移除成员","grant"=>"成员权限已更新",_=>"小组信息已更新"};
+                        "remove"=>"已移除成员，对方可凭原小组码重新加入","grant"=>"成员权限已更新",_=>"小组信息已更新"};
                     confirm="";if(operation=="join")invite="";
                     if(operation is "create" or "join")managed=result.Selected;
                 }
@@ -163,8 +163,8 @@ public partial class Controller {
                 groupNote=e.StatusCode switch{
                     HttpStatusCode.Conflict=>operation=="create"?"每个身份最多创建 5 个小组":"目标分类的屏幕已满",
                     HttpStatusCode.Forbidden=>"没有权限，请刷新小组列表",
-                    HttpStatusCode.NotFound=>operation=="join"?"小组码无效或已被移除":"无法读取小组或屏幕，请检查服务器版本",
-                    HttpStatusCode.BadRequest=>"请求无效，请检查小组码或刷新列表",
+                    HttpStatusCode.NotFound=>operation=="join"?"小组码无效":"无法读取小组或屏幕，请检查服务器版本",
+                    HttpStatusCode.BadRequest=>operation=="remove"?"请先将同看服务器升级到 0.4.2":"请求无效，请检查小组码或刷新列表",
                     _=>"无法读取小组信息，请检查连接后刷新"};
             }catch{groupNote="无法读取小组信息，请确认服务器支持小组功能";}
         }
@@ -203,16 +203,23 @@ public partial class Controller {
         if(assignmentNote!="")ImGui.TextUnformatted(assignmentNote);
         ImGui.Separator();
     }
-    bool Confirm(string id,string caption){
-        if(confirm!=id){if(ImGui.SmallButton(caption+"##"+id))confirm=id;return false;}
-        if(ImGui.SmallButton("确认"+caption+"##yes"+id)){confirm="";return true;}
-        ImGui.SameLine();if(ImGui.SmallButton("取消##"+id))confirm="";
+    static float GroupButtonWidth=>ImGui.CalcTextSize("创建小组").X+2*ImGui.GetStyle().FramePadding.X;
+    static bool GroupButton(string label)=>ImGui.Button(label,new System.Numerics.Vector2(GroupButtonWidth,ImGui.GetFrameHeight()));
+    static void NextGroupButton(){
+        if(ImGui.GetContentRegionAvail().X+ImGui.GetCursorScreenPos().X-ImGui.GetItemRectMax().X+0.5f
+           >=GroupButtonWidth+ImGui.GetStyle().ItemSpacing.X)ImGui.SameLine();
+    }
+    bool Confirm(string id,string caption,string warning=""){
+        if(confirm!=id){if(GroupButton(caption+"##"+id))confirm=id;return false;}
+        if(warning!="")ImGui.TextWrapped(warning);
+        if(GroupButton("确认##yes"+id)){confirm="";return true;}
+        NextGroupButton();if(GroupButton("取消##"+id))confirm="";
         return false;
     }
     void NotePopup(Dictionary<string,string> notes,string id,string type){
         bool right=ImGui.IsItemClicked(ImGuiMouseButton.Right);
-        ImGui.SameLine();
-        if(ImGui.SmallButton("备注##"+id)||right)ImGui.OpenPopup("note_"+id);
+        NextGroupButton();
+        if(GroupButton("备注##"+id)||right)ImGui.OpenPopup("note_"+id);
         if(!ImGui.BeginPopup("note_"+id))return;
         if(ImGui.IsWindowAppearing())noteText=notes.GetValueOrDefault(id)??"";
         ImGui.TextUnformatted(type+"备注 · 仅本机可见");
@@ -221,10 +228,10 @@ public partial class Controller {
         bool valid=value.Length<=32&&!value.Any(char.IsControl)&&!value.Contains('#')&&!value.Contains('%');
         if(!valid)ImGui.TextUnformatted("最多 32 个字符，不能包含 # 或 %");
         ImGui.BeginDisabled(!valid);
-        bool save=ImGui.Button("保存");
+        bool save=GroupButton("保存");
         ImGui.EndDisabled();
         ImGui.SameLine();
-        bool reset=ImGui.Button("恢复默认");
+        bool reset=GroupButton("恢复默认");
         if(reset||(valid&&(enter||save))){
             if(reset||value=="")notes.Remove(id);else notes[id]=value;
             host.Config.Save();
@@ -247,27 +254,27 @@ public partial class Controller {
         if(memberId.Length>=8){
             ImGui.TextUnformatted("我 · "+(profile.MemberNotes.GetValueOrDefault(memberId)??myNumber));
             NotePopup(profile.MemberNotes,memberId,"成员");
-            ImGui.SameLine();
-            if(ImGui.SmallButton("复制成员编号"))ImGui.SetClipboardText(myNumber);
+            NextGroupButton();
+            if(GroupButton("复制编号"))ImGui.SetClipboardText(myNumber);
             if(profile.MemberNotes.ContainsKey(memberId))ImGui.TextDisabled("成员编号："+myNumber);
         }
         ImGui.Separator();
         ImGui.BeginDisabled(groupTask!=null);
         int owned=groups.Count(x=>x.Owner);
         ImGui.BeginDisabled(owned>=5);
-        if(ImGui.Button("创建小组"))GroupCommand("create");
+        if(GroupButton("创建小组"))GroupCommand("create");
         ImGui.EndDisabled();
         ImGui.SameLine();ImGui.TextUnformatted($"已创建 {owned}/5");
-        ImGui.SameLine();if(ImGui.SmallButton("刷新"))GroupCommand("list");
-        ImGui.SetNextItemWidth(190);
+        NextGroupButton();if(GroupButton("刷新"))GroupCommand("list");
+        ImGui.SetNextItemWidth(Math.Max(70,ImGui.GetContentRegionAvail().X-GroupButtonWidth-ImGui.GetStyle().ItemSpacing.X));
         ImGui.InputTextWithHint("##invite","输入小组码",ref invite,32,ImGuiInputTextFlags.Password);
-        ImGui.SameLine();if(ImGui.Button("加入小组"))GroupCommand("join");
+        NextGroupButton();if(GroupButton("加入小组"))GroupCommand("join");
         ImGui.EndDisabled();
         if(groupNote!="")ImGui.TextUnformatted(groupNote);
         ImGui.Separator();
         var g=Managed;
         ImGui.TextUnformatted("小组");ImGui.SameLine();
-        ImGui.SetNextItemWidth(230);
+        ImGui.SetNextItemWidth(Math.Max(70,ImGui.GetContentRegionAvail().X-GroupButtonWidth-ImGui.GetStyle().ItemSpacing.X));
         ImGui.BeginDisabled(groupTask!=null);
         if(ImGui.BeginCombo("##managed",g==null?"暂无小组":Label(g))){
             foreach(var row in groups){
@@ -281,8 +288,8 @@ public partial class Controller {
         if(g==null||g!=Managed)return;
         NotePopup(profile.GroupNotes,g.Id,"小组");
         if(profile.Codes.TryGetValue(g.Id,out var code)){
-            ImGui.TextUnformatted("小组码："+code);ImGui.SameLine();
-            if(ImGui.SmallButton("复制小组码"))ImGui.SetClipboardText(code);
+            ImGui.TextUnformatted("小组码："+code);NextGroupButton();
+            if(GroupButton("复制组码"))ImGui.SetClipboardText(code);
         }
         if(!g.Owner)ImGui.TextWrapped("我的权限："+string.Join("、",new[]{"观看"}.Concat(PermissionLabels.Where((_,i)=>(g.Rights&(1<<i))!=0))));
         ImGui.TextUnformatted($"组内成员（{g.Members.Length}）");
@@ -293,15 +300,15 @@ public partial class Controller {
             bool expanded=ImGui.TreeNodeEx(label+"###member",ImGuiTreeNodeFlags.NoTreePushOnOpen);
             NotePopup(profile.MemberNotes,m.Uid,"成员");
             if(expanded){
-                ImGui.TextUnformatted("成员编号："+number);ImGui.SameLine();
-                if(ImGui.SmallButton("复制"))ImGui.SetClipboardText(number);
+                ImGui.TextUnformatted("成员编号："+number);NextGroupButton();
+                if(GroupButton("复制"))ImGui.SetClipboardText(number);
                 if(g.Owner&&m.Uid!=memberId){
                     ImGui.BeginDisabled(groupTask!=null);
                     for(int i=0;i<PermissionLabels.Length;i++){
                         int bit=1<<i;bool enabled=(m.Rights&bit)!=0;
                         if(ImGui.Checkbox(PermissionLabels[i],ref enabled))GroupCommand("grant",m.Uid,m.Rights^bit);
                     }
-                    if(Confirm("kick"+m.Uid,"移除成员"))GroupCommand("kick",m.Uid);
+                    if(Confirm("remove"+g.Id+m.Uid,"移除成员","移除后可凭原小组码重新加入，权限重置为仅观看。"))GroupCommand("remove",m.Uid);
                     ImGui.EndDisabled();
                 }
             }
@@ -309,11 +316,7 @@ public partial class Controller {
         }
         ImGui.BeginDisabled(groupTask!=null);
         if(g.Owner){
-            foreach(var m in g.Blocked??Array.Empty<GroupMember>()){
-                ImGui.TextUnformatted("已移除 · "+m.Number);ImGui.SameLine();
-                if(ImGui.SmallButton("允许重新加入##"+m.Uid))GroupCommand("unblock",m.Uid);
-            }
-            if(Confirm("disband"+g.Id,"解散并删除组内屏幕"))GroupCommand("disband");
+            if(Confirm("disband"+g.Id,"解散小组","解散后将删除组内所有屏幕，是否继续？"))GroupCommand("disband");
         }else if(Confirm("leave"+g.Id,"退出小组"))GroupCommand("leave");
         ImGui.EndDisabled();
     }

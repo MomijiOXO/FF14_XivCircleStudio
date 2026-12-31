@@ -26,7 +26,6 @@ CREATE TABLE IF NOT EXISTS members(g TEXT REFERENCES clubs ON DELETE CASCADE, ui
     nickname TEXT, rights INTEGER, PRIMARY KEY(g,uid));
 CREATE INDEX IF NOT EXISTS joined ON members(uid);
 CREATE TABLE IF NOT EXISTS identities(uid TEXT PRIMARY KEY, number TEXT UNIQUE NOT NULL);
-CREATE TABLE IF NOT EXISTS blocked(g TEXT REFERENCES clubs ON DELETE CASCADE, uid TEXT, PRIMARY KEY(g,uid));
 CREATE TABLE IF NOT EXISTS screens(g TEXT REFERENCES clubs ON DELETE CASCADE, loc TEXT,
     id TEXT, body TEXT, PRIMARY KEY(g,loc,id));
 """
@@ -95,9 +94,6 @@ class Groups:
                         'SELECT uid,number,nickname,rights FROM members JOIN identities USING(uid) WHERE g=? ORDER BY number',(g,))]
                     owner=self.role(g,u)['owner']
                     for m in item['members']:m['owner']=m['uid']==owner
-                    if item['owner']:
-                        item['blocked']=[dict(r) for r in self.db.execute(
-                            'SELECT uid,number FROM blocked JOIN identities USING(uid) WHERE g=?',(g,))]
             return status,result
         if cmd in ('create','join'):
             if not clean(nickname): return 400,None
@@ -113,7 +109,6 @@ class Groups:
                 row=self.one('SELECT id FROM clubs WHERE code=?',code.strip().upper())
                 if not row: return 404,None
                 g=row[0]
-                if self.one('SELECT 1 FROM blocked WHERE g=? AND uid=?',g,u):return 404,None
             self.number(u)
             self.db.execute('INSERT INTO members VALUES(?,?,?,?) ON CONFLICT(g,uid) DO UPDATE SET nickname=excluded.nickname',
                             (g,u,nickname.strip(),ALL if cmd=='create' else 0))
@@ -132,7 +127,7 @@ class Groups:
             for key in list(sessions):
                 if isinstance(key,tuple) and key[0]==g: del sessions[key]
             return self.listing(u)
-        if cmd in ('grant','kick'):
+        if cmd in ('grant','kick','remove'):
             who=msg.get('member')
             if not isinstance(who,str) or who==u or not self.role(g,who): return 400,None
             if cmd=='grant':
@@ -141,9 +136,6 @@ class Groups:
                 self.db.execute('UPDATE members SET rights=? WHERE g=? AND uid=?',(mask,g,who))
             else:
                 self.db.execute('DELETE FROM members WHERE g=? AND uid=?',(g,who))
-                self.db.execute('INSERT OR IGNORE INTO blocked VALUES(?,?)',(g,who))
-        elif cmd=='unblock' and isinstance(msg.get('member'),str):
-            self.db.execute('DELETE FROM blocked WHERE g=? AND uid=?',(g,msg['member']))
         else:return 400,None
         return self.listing(u,g)
 
