@@ -9,6 +9,18 @@ foreach(float w in new[]{-100,480,6000,float.NaN}){
     Check(box.Pos.X==0&&box.Pos.Y>=0&&box.Pos.X+box.Size.X<=screen.X+0.01f&&box.Pos.Y+box.Size.Y<=screen.Y+0.01f);
     Check(Math.Abs(box.Size.X/box.Size.Y-aspect)<0.001);
 }
+foreach(float top in new[]{0,50,310,600,810}){
+    var bar=FloatLayout.PlaceBar(1080,top,270,60);
+    Check(bar.Top>=0&&bar.Top+330<=1080);
+    Check(bar.Top+bar.VideoOffset==top);
+    Check(bar.BarOffset>=bar.VideoOffset+270||bar.VideoOffset>=bar.BarOffset+60);
+}
+var bottom=FloatLayout.PlaceBar(1080,810,270,60);
+Check(bottom.BarOffset==0&&bottom.Top+bottom.VideoOffset==810);
+var tall=FloatLayout.PlaceBar(1080,40,1000,70);
+Check(tall.Top>=0&&tall.Top+tall.BarOffset+70<=1080);
+Check(FloatLayout.Buttons(152,55,4)==2&&FloatLayout.Buttons(472,55,4)==8);
+Check(FloatLayout.Buttons(1000,55,4)==9);
 long start=0,due=0;
 Check(FineTune.Repeat(10,true,true,ref start,ref due));
 Check(!FineTune.Repeat(200,false,true,ref start,ref due));

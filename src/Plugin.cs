@@ -26,7 +26,7 @@ using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Bindings.ImGui;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using MediaPlayerCore.Compositing;
-[assembly:System.Reflection.AssemblyVersion("0.4.6.0")]
+[assembly:System.Reflection.AssemblyVersion("0.4.6.5")]
 namespace XivCircle;
 [Serializable] public class Settings:IPluginConfiguration {
  public Dictionary<string,GroupProfile> Profiles {get;set;}=new();
@@ -253,7 +253,7 @@ public partial class Controller:IDisposable {
  readonly Queue<ActionItem> todo=new();
  static long Now=>Environment.TickCount64;
  string address,root="",key="",status="",error="",editId="",loadError="";
- bool open=false,preview=true,reported,manual,dragging;
+ bool open=false,reported,manual,dragging;
  long poll,received,sample,lastSeek,frameAt,startAt;
  int volume;
  Video video;
@@ -289,6 +289,8 @@ public partial class Controller:IDisposable {
  internal bool Paused=>state?.Phase=="paused";
  readonly SeekFields seekFields=new();
  int seekGeneration;
+ internal int PlaybackGeneration=>seekGeneration;
+ internal bool CanPlayQueued=>state?.CanPlayNow==true;
  internal bool CanSeekTime=>Allowed(Playback)&&Length>0&&state?.Phase is ("playing" or "paused")&&!Url.EndsWith("#xcs-live",StringComparison.Ordinal);
  internal string Url=>state?.Url??"";
  internal string Title=>Url.Split('?')[0];
@@ -562,7 +564,7 @@ public partial class Controller:IDisposable {
     if(state==null||all)return;
     var s=state;
     string label=s.Phase switch{"loading"=>"等待就绪 · "+s.Wait+" 秒","paused"=>"已暂停","playing"=>startAt>Now?$"{(startAt-Now)/1000.0:F1} 秒后开播":"播放中",_=>"等待点播"};
-    ImGui.TextUnformatted($"{label}    就绪 {s.Ready}/{s.Members}"+(LivePlayback?"":$"    进度 {Target()/1000} / {s.Length/1000} 秒"));
+    ImGui.TextUnformatted($"{label}    就绪 {s.Ready}/{s.Members}");
     if(s.Url!="")ImGui.TextUnformatted(LivePlayback?"当前 · 直播（各端缓冲可能不同）":"当前 · "+s.Url.Split('?')[0]);
     if(status!="")ImGui.TextUnformatted(status);
     if(ScreenStatus!="")ImGui.TextUnformatted(ScreenStatus);
@@ -575,8 +577,9 @@ public partial class Controller:IDisposable {
         int seek=dragging?seekValue:(int)(Target()/1000);
         float gap=ImGui.GetStyle().ItemSpacing.X;
         float reserve=SeekFields.Width+gap;
-        bool inline=ImGui.GetContentRegionAvail().X>=reserve+ImGui.CalcTextSize("进度").X+2*ImGui.GetFrameHeight()+3*gap+80;
-        FineTune.Integer("进度",ref seek,0,(int)(s.Length/1000),out bool seekDone,out dragging,inline?reserve:0);
+        float timeWidth=ImGui.CalcTextSize(SeekTime.Progress(s.Length,s.Length)).X+2*ImGui.GetStyle().FramePadding.X;
+        bool inline=ImGui.GetContentRegionAvail().X>=reserve+timeWidth+2*ImGui.GetFrameHeight()+3*gap;
+        FineTune.Integer("##progress",ref seek,0,(int)(s.Length/1000),out bool seekDone,out dragging,inline?reserve:0,showTime:true);
         seekValue=seek;
         if(seekDone)Enqueue("seek","",seekValue*1000L);
         if(inline)ImGui.SameLine();
@@ -595,11 +598,8 @@ public partial class Controller:IDisposable {
         if(saveVolume)host.Config.Save();
     }
     if(Connected && host.NativeScene) ImGui.Checkbox("简易显示（世界屏幕画面异常时使用）",ref SimpleDisplay);
-    ImGui.Checkbox("控制台预览",ref preview);
-    ImGui.SameLine();
     if(ImGui.Checkbox("自动校准进度",ref cfg.CorrectDrift))host.Config.Save();
-    if(video!=null)ImGui.TextUnformatted($"本机 {Math.Max(0,video.Time)/1000.0:F1} 秒    同步往返约 {2*(received-sample)} ms");
-    if(preview&&frame!=null){float w=Math.Min(460,ImGui.GetContentRegionAvail().X);ImGui.Image(frame.Handle,new Vector2(w,w*9/16));}
+    if(video!=null)ImGui.TextUnformatted($"本机 {SeekTime.Format(video.Time)}    同步往返约 {2*(received-sample)} ms");
     ImGui.Separator();
     bool expanded=ImGui.TreeNodeEx($"待播列表 ({s.Queue.Length})###list",ImGuiTreeNodeFlags.DefaultOpen|ImGuiTreeNodeFlags.NoTreePushOnOpen);
     if(ImGui.GetContentRegionAvail().X>ImGui.CalcTextSize("待播列表 (100)    合集自动连播").X+65)ImGui.SameLine();

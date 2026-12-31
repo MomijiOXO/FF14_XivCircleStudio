@@ -119,6 +119,7 @@ namespace XivMediaPlayer
             return HasRoomTvsForCurrentLocation();
         }
 
+        internal string ConfirmedEmptyLocation { get; set; }
         internal bool HasRoomTvsForCurrentLocation()
         {
             string primaryKey = GetLocationKey();
@@ -557,6 +558,37 @@ namespace XivMediaPlayer
         private string? _pressedAudioTvId, _pressedScreen;
         internal bool HasAudioScreens {get;private set;}
         private bool _localScreenMix;
+        internal int FloatVolume(string context,string id) =>
+            id!=null?_config.Circle.Sound.Read(context,id,ScreenDefault):IsMuted?0:ScreenDefault;
+        internal void AdjustScreenSound(string context,string id,int level,bool mute)
+        {
+            var sound=_config.Circle.Sound;
+            if(id!=null&&!sound.Unified){
+                if(mute)sound.Toggle(context,id,ScreenDefault);
+                else sound.Write(context,id,level,ScreenDefault);
+            }else if(mute)ToggleMute();
+            else if(Shared)Circle.SetVolume(level);
+            else if(_mediaManager!=null){
+                _isMuted=false;
+                _config.LivestreamVolume=_mediaManager.LiveStreamVolume=level*0.03f;
+            }
+            MarkConfigDirty();
+        }
+        internal string[] FloatQueue()=>_mediaQueue.ToArray();
+        internal void FloatRemove(string url){
+            if(Shared){Circle.Control(url==null?"clear":"remove",url??"");return;}
+            var list=_mediaQueue.ToList();
+            if(url==null)list.Clear();else list.Remove(url);
+            _mediaQueue=new Queue<string>(list);
+            _queueMenuTextureManager?.UpdateQueue(_mediaQueue,_currentMediaTitle??"");
+            _=PushMediaToServerAsync(false);
+        }
+        internal void FloatSubmit(string text){
+            var url=XivCircle.BiliLink.Complete(text);
+            if(Shared){Circle.Submit(url);return;}
+            if(_playerObject!=null && Uri.TryCreate(url,UriKind.Absolute,out var u)&&u.Scheme is "http" or "https"&&u.UserInfo=="")
+                PlayRouted(url,CurrentAudioSource);
+        }
         private int ScreenDefault => Shared ? _config.Circle.Volume : Math.Clamp((int)Math.Round(_config.LivestreamVolume*100/3),0,100);
         private void MixScreens(List<TvPlacement> screens,string context)
         {
@@ -2494,6 +2526,7 @@ namespace XivMediaPlayer
 
         private void ClearRoomPlacementState()
         {
+            ConfirmedEmptyLocation = null;
             Interlocked.Increment(ref _placementGeneration);
             Drafts.Clear();
             _roomTvPlacements.Clear();
@@ -3957,6 +3990,7 @@ namespace XivMediaPlayer
                     .Where(t => t != null && t.LocationKey == primaryKey)
                     .ToList();
 
+                ConfirmedEmptyLocation = mergedRoomTvsForSelection.Count == 0 ? primaryKey : null;
                 if (mergedRoomTvsForSelection.Count > 0)
                 {
                     var preferredTv = SelectPreferredTv(mergedRoomTvsForSelection) ?? mergedRoomTvsForSelection[0];
@@ -4965,7 +4999,7 @@ namespace XivMediaPlayer
             _videoWindow.UpdateFrame();
 
             _windowSystem.Draw();
-            _videoWindow.Draw();
+
 
             DisableOrphanWorldScreen();
             var editorScreens = GetRoomTvsForPrimaryLocation();
@@ -4973,6 +5007,7 @@ namespace XivMediaPlayer
             var screenSound=_config.Circle.Sound;
             string audioContext=screenSound.Unified||roomTvsToRender.Count==0?"":string.Concat(
                 _config.ServerUrl,"|",Shared?Circle.ScopePath:"local","|",roomTvsToRender[0].LocationKey);
+            _videoWindow.Draw(roomTvsToRender,audioContext);
             MixScreens(roomTvsToRender,audioContext);
             if(Shared)Circle.AppendViews(roomTvsToRender,editorScreens);
             var roomBannersToRender = new List<Networking.Models.BannerPlacement>();
@@ -5226,16 +5261,9 @@ namespace XivMediaPlayer
                                 bool mute=uv.X<0.32f;
                                 int level=Math.Clamp((int)Math.Round((uv.X-0.32f)*100/0.28f),0,100);
                                 if(!screenSound.Unified){
-                                    if(mute)screenSound.Toggle(audioContext,hoveredTv.Id,ScreenDefault);
-                                    else screenSound.Write(audioContext,hoveredTv.Id,level,ScreenDefault);
+                                    AdjustScreenSound(audioContext,hoveredTv.Id,level,mute);
                                     MixScreens(Shared?roomTvsToRender.Where(t=>Circle.ViewFor(t)==null).ToList():roomTvsToRender,audioContext);
-                                }else if(mute)ToggleMute();
-                                else if(Shared)Circle.SetVolume(level);
-                                else if(_mediaManager!=null){
-                                    _isMuted=false;
-                                    _config.LivestreamVolume=_mediaManager.LiveStreamVolume=level*0.03f;
-                                }
-                                MarkConfigDirty();
+                                }else AdjustScreenSound(audioContext,null,level,mute);
                             }
 
                             // Seek Bar Drag (0.32, 0.60, matches drawn bar at y 0.90-0.92)

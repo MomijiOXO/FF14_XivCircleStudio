@@ -37,16 +37,24 @@ internal static class FineTune {
         ImGui.PopID();
         return changed||before!=value;
     }
-    internal static bool Integer(string label,ref int value,int min,int max,out bool save,out bool active,float extra=0){
+    internal static bool Integer(string label,ref int value,int min,int max,out bool save,out bool active,float extra=0,bool showTime=false){
         ImGui.PushID(label);
         Width(label,extra);
-        bool changed=ImGui.SliderInt(label,ref value,min,max);
+        var origin=ImGui.GetCursorScreenPos();
+        float width=showTime?ImGui.CalcItemWidth():0;
+        bool changed=showTime?ImGui.SliderInt(label,ref value,min,max,"",ImGuiSliderFlags.NoInput):ImGui.SliderInt(label,ref value,min,max);
         active=ImGui.IsItemActive();
         save=ImGui.IsItemDeactivatedAfterEdit();
         int before=value;
         if(Arrow("dec",ImGuiDir.Left,ref save,out bool left))value=Math.Max(min,value-1);
         if(Arrow("inc",ImGuiDir.Right,ref save,out bool right))value=Math.Min(max,value+1);
         active|=left||right;
+        if(showTime){
+            string time=SeekTime.Progress(value*1000L,max*1000L);
+            var size=ImGui.CalcTextSize(time);
+            var offset=new System.Numerics.Vector2((width-size.X)/2,(ImGui.GetFrameHeight()-size.Y)/2);
+            ImGui.GetWindowDrawList().AddText(origin+offset,ImGui.GetColorU32(ImGuiCol.Text),time);
+        }
         ImGui.PopID();
         return changed||before!=value;
     }

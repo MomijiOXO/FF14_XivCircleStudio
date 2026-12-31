@@ -7,6 +7,10 @@ namespace XivCircle;
 
 // Read-only placement snapshots. Looking at a sidebar must never join a playback session.
 internal sealed class ScreenDirectory {
+    // An empty list during a location change or the initial fetch is not a confirmed deletion.
+    internal static bool FollowWatchWhenEmpty(string watched,bool all,string editing,string location,
+        string confirmedEmpty,bool hasScreen,bool busy)=>
+        !InWatch(watched,all,editing)&&!string.IsNullOrEmpty(location)&&location==confirmedEmpty&&!hasScreen&&!busy;
     internal static bool InWatch(string watched,bool all,string owner)=>all||owner==watched;
     internal static bool CanModify(string watched,bool all,string owner,int rights,int mask)=>
         InWatch(watched,all,owner)&&(owner==""||(rights&mask)!=0);

@@ -1075,6 +1075,8 @@ namespace XivMediaPlayer.Windows {
             _enabled = false;
             _plugin.Config.ScreenPlacements.Remove(locationKey);
             _plugin.Config.ScreenPlacements.Remove(serverLocationKey);
+            if (_plugin.Shared && serverLocationKey == _plugin.LocationKey)
+                _plugin.ConfirmedEmptyLocation = serverLocationKey;
             _plugin.ClearPlacementSelection();
             _plugin.DisableOrphanWorldScreenForUi();
             SyncFromTransform();

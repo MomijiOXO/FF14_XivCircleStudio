@@ -70,9 +70,16 @@ public partial class Controller {
         }
         return result;
     }
+    void FollowWatchIfEmpty(){
+        if(EditingVisible||profile==null||key!=host.LocationKey||host.ConfirmedEmptyLocation!=key)return;
+        if(ScreenDirectory.FollowWatchWhenEmpty(scope,all,editing,key,host.ConfirmedEmptyLocation,
+            host.HasRoomTvsForCurrentLocation(),!CanFocusScreen||Transferring))
+            SetEditor(scope);
+    }
     void DirectoryTick(){
         if(directory.Location!=key)ResetDirectory(key);
         if(!host.EditingPlacement){editorOpen=false;return;}
+        FollowWatchIfEmpty();
         if(key==""||!Secure||Transferring)return;
         if(!editorOpen){editorOpen=true;directoryAt=refreshAt=0;}
         if(directoryTask?.IsCompleted==true){

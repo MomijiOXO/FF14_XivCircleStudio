@@ -99,6 +99,7 @@ public partial class Controller {
         all=profile.All=showAll;
         scope=profile.Selected=id;
         rights=Private?Active?.Rights??0:127;
+        FollowWatchIfEmpty();
         dragging=false;
         host.Config.Save();
         refreshAt=0;

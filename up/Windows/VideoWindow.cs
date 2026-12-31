@@ -8,7 +8,7 @@ using System;
 using Vector2 = System.Numerics.Vector2;
 
 namespace XivMediaPlayer.Windows {
-  internal sealed class VideoWindow {
+  internal sealed partial class VideoWindow {
     public bool IsOpen {get;set;}
     public float Width => _plugin.Config.FloatWidth;
     private MediaManager _mediaManager;
@@ -139,7 +139,7 @@ namespace XivMediaPlayer.Windows {
         draw.AddText(pos+(size-label)*0.5f,0xccffffff,caption);
     }
 
-    public void Draw(){
+    public void Draw(System.Collections.Generic.List<Networking.Models.TvPlacement> screens,string context){
       if(!IsOpen||_disposed)return;
       var c=_plugin.Config;
       var view=ImGui.GetMainViewport();
@@ -165,8 +165,15 @@ namespace XivMediaPlayer.Windows {
         DrawSurface(ImGui.GetBackgroundDrawList(view),handle,pos,box.Size,uv,sourceAspect);
         return;
       }
-      ImGui.SetNextWindowPos(pos,ImGuiCond.Always);
-      ImGui.SetNextWindowSize(box.Size,ImGuiCond.Always);
+      float barHeight=2*ImGui.GetFrameHeight()+12;
+      if(view.Size.Y<=barHeight+32)return;
+      var area=new Vector2(view.Size.X,view.Size.Y-barHeight);
+      if(box.Size.Y>area.Y)box=FloatLayout.Fit(area,c.FloatX,c.FloatY,c.FloatWidth,aspect);
+      var layout=FloatLayout.PlaceBar(view.Size.Y,box.Pos.Y,box.Size.Y,barHeight);
+      var top=view.Pos+new Vector2(box.Pos.X,layout.Top);
+      pos=top+new Vector2(0,layout.VideoOffset);
+      ImGui.SetNextWindowPos(top,ImGuiCond.Always);
+      ImGui.SetNextWindowSize(box.Size+new Vector2(0,barHeight),ImGuiCond.Always);
       ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding,Vector2.Zero);
       ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize,0f);
       bool visible=ImGui.Begin("###XivCircleFloatEdit",ImGuiWindowFlags.NoDecoration|ImGuiWindowFlags.NoMove|
@@ -180,7 +187,7 @@ namespace XivMediaPlayer.Windows {
         ImGui.InvisibleButton("##drag",box.Size);
         var mouse=ImGui.GetMousePos();
         if(ImGui.IsItemActivated()){
-          grab=mouse;origin=box.Pos;startWidth=box.Size.X;
+          grab=mouse;origin=pos-view.Pos;startWidth=box.Size.X;
           resizing=mouse.X>pos.X+box.Size.X-24&&mouse.Y>pos.Y+box.Size.Y-24;
         }
         if(ImGui.IsItemHovered()||ImGui.IsItemActive()){
@@ -195,6 +202,7 @@ namespace XivMediaPlayer.Windows {
           c.FloatX=moved.Pos.X;c.FloatY=moved.Pos.Y;c.FloatWidth=moved.Size.X;
         }
         if(ImGui.IsItemDeactivated())c.Save();
+        DrawBar(top+new Vector2(0,layout.BarOffset),box.Size.X,barHeight,screens,context);
       }finally{ImGui.End();ImGui.PopStyleVar(2);}
     }
 

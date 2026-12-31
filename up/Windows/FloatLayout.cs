@@ -4,6 +4,13 @@ using System.Numerics;
 namespace XivMediaPlayer.Windows;
 
 internal static class FloatLayout {
+    internal static (float Top,float VideoOffset,float BarOffset) PlaceBar(float screen,float top,float height,float bar){
+        if(top+height+bar<=screen)return (top,0,height);
+        if(top>=bar)return (top-bar,bar,0);
+        return (Math.Max(0,screen-height-bar),0,height);
+    }
+    internal static int Buttons(float width,float button,float gap)=>
+        Math.Clamp((int)((width+gap)/(button+gap)),1,9);
     internal static (Vector2 Pos,Vector2 Size) Fit(Vector2 screen,float x,float y,float width,float aspect){
         if(!float.IsFinite(aspect)||aspect<=0)aspect=16f/9;
         float limit=Math.Min(screen.X,screen.Y*aspect);

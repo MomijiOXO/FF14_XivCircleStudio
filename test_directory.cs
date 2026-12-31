@@ -10,6 +10,15 @@ var a=new TvPlacement{Id="same",LocationKey=loc,PositionX=2};
 var b=new TvPlacement{Id="third",LocationKey=loc};
 var other=new TvPlacement{Id="elsewhere",LocationKey="zone_b"};
 var directory=new ScreenDirectory();
+bool Follow(string watch,string edit,string empty,bool screen=false,bool busy=false)=>
+    ScreenDirectory.FollowWatchWhenEmpty(watch,false,edit,loc,empty,screen,busy);
+var owner=Follow("","A",loc)?"":"A";
+Check(ScreenDirectory.CanModify("",false,owner,0,4));
+Check(Follow("A","",loc)&&Follow("B","A",loc));
+Check(!ScreenDirectory.CanModify("B",false,"B",0,4));
+Check(!Follow("","A",loc,screen:true)&&!Follow("","A",loc,busy:true));
+Check(!Follow("","A",null)&&!Follow("","A","zone_b")&&!Follow("A","A",loc));
+Console.WriteLine("PASS last screen deleted, public creation, group rights, pending load and retained selection");
 foreach(int mask in new[]{4,8,16,32,64}){
     Check(!ScreenDirectory.CanModify("",false,"A",127,mask));
     Check(!ScreenDirectory.CanModify("B",false,"A",127,mask));
