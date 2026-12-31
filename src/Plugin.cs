@@ -26,7 +26,7 @@ using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Bindings.ImGui;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using MediaPlayerCore.Compositing;
-[assembly:System.Reflection.AssemblyVersion("0.4.3.0")]
+[assembly:System.Reflection.AssemblyVersion("0.4.4.0")]
 namespace XivCircle;
 [Serializable] public class Settings:IPluginConfiguration {
  public Dictionary<string,GroupProfile> Profiles {get;set;}=new();
@@ -413,7 +413,7 @@ public partial class Controller:IDisposable {
     if(host.FloatOpen){
         bool locked=host.Config.FloatLocked;
         if(ImGui.Checkbox("锁定浮窗并穿透鼠标",ref locked)){host.Config.FloatLocked=locked;host.Config.Save();}
-        ImGui.SameLine();if(ImGui.SmallButton("重置位置和大小"))host.ResetFloat();
+        ImGui.SameLine();if(ImGui.Button("重置位置和大小"))host.ResetFloat();
         if(!locked)ImGui.TextDisabled("拖动画面移动，拖动右下角缩放。再次点击「浮窗」关闭。");
     }
     if(!host.RuntimeReady){ImGui.TextWrapped("正在下载XivMediaplayer依赖，请等待下载完成。如有报错，请在下载窗口重试。");return;}

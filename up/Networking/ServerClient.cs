@@ -63,9 +63,13 @@ namespace XivMediaPlayer.Networking
             return new List<TvPlacement>();
         }
 
+        private int savingScreens;
+        internal bool SavingScreens => System.Threading.Volatile.Read(ref savingScreens) != 0;
         public async Task<TvPlacement> RegisterTvAsync(string locationKey, TvPlacement placement, bool create = false)
         {
-            return await RegisterTvInternalAsync(locationKey, placement, create, allowAutoCreate: true);
+            System.Threading.Interlocked.Increment(ref savingScreens);
+            try { return await RegisterTvInternalAsync(locationKey, placement, create, allowAutoCreate: true); }
+            finally { System.Threading.Interlocked.Decrement(ref savingScreens); }
         }
 
         private async Task<TvPlacement> RegisterTvInternalAsync(

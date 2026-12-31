@@ -75,11 +75,14 @@ with tempfile.TemporaryDirectory() as folder:
     c.GROUPS=Groups(db)
     assert roster(b)['number']==num
     manage(a,'rotate',400,id=g)
-    manage(a,'transfer',id=g,target='',screen='tv',location=loc)
+    assert manage(a,'transfer',id=g,target='',screen='tv',location=loc)['selected']==''
     assert call(b,path+'/circle',{})['screens']==[]
     public=c.dispatch('POST','/api/rooms/batch/tvs',[loc])[1]
     assert len(public)==1 and public[0]['id']!='tv'
-    manage(a,'transfer',id='',target=g,screen=public[0]['id'],location=loc)
+    assert manage(a,'transfer',id='',target=g,screen=public[0]['id'],location=loc)['selected']==g
+    moved,=call(a,'/'+g+'/batch/tvs',[loc])
+    assert moved['id']!=public[0]['id'] and moved['locationKey']==loc
+    assert moved['positionX']==1 and moved['scaleX']==6 and moved['scaleY']==2
     assert not c.dispatch('POST','/api/rooms/batch/tvs',[loc])[1]
     manage(b,'remove',403,id=g,member=uid)
     manage(a,'remove',400,id=g,member=roster(a)['uid'])

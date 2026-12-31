@@ -55,6 +55,7 @@ public partial class Controller {
         }
     }
     void DrawFocus(){
+        if(Transferring)return;
         ImGui.TextWrapped("可在各屏幕底部粘贴链接。当前编辑范围："+Category);
         foreach(var v in views.Values){
             if(v.state==null||v.state.Screens.Length==0)continue;

@@ -526,6 +526,7 @@ namespace XivMediaPlayer
 
         private bool _placementCaptureRequested;
         internal bool EditingPlacement => IsScreenPlacementEditingActive();
+        internal bool PlacementBusy => _pendingPlacementSyncLocationKey != null || _placementManipulator.IsDragging || ServerClient.SavingScreens;
         private IntPtr _mainWindowHandle;
         private IDisposable _cefBrowserHandle;
         private Stopwatch _streamSetCooldown = new Stopwatch();
@@ -3215,6 +3216,7 @@ namespace XivMediaPlayer
 
         internal async Task SyncAllRoomTvsAsync(string locationKey)
         {
+            if (Shared && Circle.Transferring) return;
             if (string.IsNullOrEmpty(locationKey)) return;
 
             ApplyWorkingTransformToCurrentSelection();
@@ -3706,6 +3708,7 @@ namespace XivMediaPlayer
 
         private async Task CommitManipulatorPlacementAsync()
         {
+            if (Shared && Circle.Transferring) return;
             if (!_placementManipulator.HasSelection) return;
 
             var transform = _placementManipulator.WorkingTransform.Clone();
@@ -3916,7 +3919,7 @@ namespace XivMediaPlayer
 
             RunOnFrameworkThread(() =>
             {
-                if (_disposed || _placementManipulator.IsDragging || generation != Interlocked.Read(ref _placementGeneration)
+                if (_disposed || (Shared && Circle.Transferring) || _placementManipulator.IsDragging || generation != Interlocked.Read(ref _placementGeneration)
                     || primaryKey != GetLocationKey()) return;
                 _nearbyTvs = nearbyCopy;
                 bool preferLocalPlacements = ShouldPreferLocalPlacementEdits() && (!Shared||Circle.Allowed(8|16|64));
@@ -5122,7 +5125,7 @@ namespace XivMediaPlayer
                     bool imguiWantsMouse = ImGui.GetIO().WantCaptureMouse;
 
                     bool housingPlacementEdit = false;
-                    bool placementEditActive = screenPlacementEditing
+                    bool placementEditActive = screenPlacementEditing && !(Shared && Circle.Transferring)
                         && cameraPos.HasValue && cameraForward.HasValue;
                     if (placementEditActive)
                     {

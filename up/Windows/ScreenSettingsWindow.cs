@@ -136,6 +136,10 @@ namespace XivMediaPlayer.Windows {
       _ = _plugin.TranslationRevision;
       WindowName = Localize("同看 · 屏幕设置###XivCircleScreenSettingsWindow");
       string locKey = _plugin.LocationKey;
+      if (_plugin.Shared && _plugin.Circle.Transferring) {
+          ImGui.TextDisabled("正在更新屏幕归属…");
+          return;
+      }
       bool isOutdoors = !string.IsNullOrEmpty(locKey) && locKey.StartsWith("zone_");
       bool isIsland = !string.IsNullOrEmpty(locKey) && locKey.StartsWith("island_");
       bool hasHousingMenuOpen = _plugin.IsHousingMenuOpen;

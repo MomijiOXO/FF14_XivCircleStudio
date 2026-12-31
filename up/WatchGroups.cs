@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Net.Http.Json;
 using System.Threading.Tasks;
 using Dalamud.Bindings.ImGui;
+using XivMediaPlayer.Networking.Models;
 
 namespace XivCircle;
 
@@ -30,7 +31,10 @@ public class GroupProfile {
 }
 internal record GroupMember(string Uid,string Nickname,int Rights,string Number="",bool Owner=false);
 internal record WatchGroup(string Id,string Name,bool Owner,int Rights,string Code,GroupMember[] Members);
-internal record GroupList(WatchGroup[] Groups,string Selected,string Uid,string Number="",string[] Visible=null,int Version=0);
+internal record GroupList(WatchGroup[] Groups,string Selected,string Uid,string Number="",string[] Visible=null,int Version=0){
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal TvPlacement Moved {get;init;}
+}
 
 public partial class Controller {
     internal const int AddLink=1, Playback=2, CreateScreen=4, MoveScreen=8, Resize=16, DeleteScreen=32, Appearance=64;
@@ -40,6 +44,8 @@ public partial class Controller {
     string scope="", groupNote="", invite="", submittedCode="", noteText="", target="", confirm="";
     int rights=127;
     Task<GroupList> groupTask;
+    internal bool Transferring=>groupTask!=null&&operation=="transfer";
+    string transferLocation="",transferSource="";
     string operation="",memberId="";
     long refreshAt;
     bool groupOpen,all;
@@ -111,6 +117,24 @@ public partial class Controller {
         }
         return list;
     }
+    async Task<GroupList> TransferAsync(object payload,string server,string secret,string destination,TvPlacement source){
+        var path=destination==""?"":"groups/"+destination+"/";
+        async Task<TvPlacement[]> Snapshot(){
+            using var response=await SendRoom(destination==""?"":secret,server+"/api/rooms/"+path+"batch/tvs",new[]{source.LocationKey}).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+            return await response.Content.ReadFromJsonAsync<TvPlacement[]>().ConfigureAwait(false);
+        }
+        var before=await Snapshot().ConfigureAwait(false);
+        if(before==null)throw new HttpRequestException("Cannot read destination screens");
+        var result=await RequestGroups(payload,server,secret).ConfigureAwait(false);
+        // A failed refresh cannot undo a committed move. Follow the destination and let normal polling recover.
+        try{
+            var after=await Snapshot().ConfigureAwait(false);
+            return result with {Moved=ScreenTransfer.Find(source,before,after)};
+        }catch(Exception e) when(e is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException){
+            return result;
+        }
+    }
     void GroupCommand(string action,string member="",int mask=0,string screen=""){
         if(groupTask!=null||!Connected||!Secure)return;
         operation=action;if(action=="transfer")groupNote=assignmentNote="";
@@ -118,8 +142,12 @@ public partial class Controller {
         submittedCode=action=="join"?invite.Trim().ToUpperInvariant():"";
         if(action=="join"&&submittedCode.Length==0){groupNote="请输入小组码";return;}
         // The 0.3.9 endpoint requires both fields. Never send local display notes.
-        groupTask=RequestGroups(new{action,id=action=="transfer"?scope:managed,member,rights=mask,screen,target,location=key,
-            code=submittedCode,name="小组",nickname=profile.Number()},root,profile.Secret);
+        var payload=new{action,id=action=="transfer"?scope:managed,member,rights=mask,screen,target,location=key,
+            code=submittedCode,name="小组",nickname=profile.Number()};
+        if(action=="transfer"){
+            transferSource=scope;transferLocation=key;
+            groupTask=TransferAsync(payload,root,profile.Secret,target,XivMediaPlayer.Plugin.CopyTvPlacementForSync(host.CurrentTvPlacement));
+        }else groupTask=RequestGroups(payload,root,profile.Secret);
     }
     void CacheCodes(GroupList result){
         bool changed=false;
@@ -150,8 +178,15 @@ public partial class Controller {
                 }else{
                     refreshAt=0;
                     if(operation=="transfer"){
-                        assignmentNote="屏幕归属已更新，播放列表保留在原处";
-                        host.UseServer(root,true);
+                        if(scope==transferSource && host.LocationKey==transferLocation && key==transferLocation
+                           && result.Selected==target && (target==""||groups.Any(g=>g.Id==target))){
+                            SwitchScope(result.Selected,all);
+                            if(result.Moved!=null){
+                                host.UpsertRoomTv(result.Moved);
+                                host.SelectTvForEditing(result.Moved);
+                                assignmentNote="屏幕归属已更新，播放列表保留在原处";
+                            }else assignmentNote="归属已更新，请在目标范围确认屏幕。";
+                        }
                     }else groupNote=operation switch{
                         "remove"=>"已移除成员，对方可凭原小组码重新加入","grant"=>"成员权限已更新",_=>"小组信息已更新"};
                     confirm="";if(operation=="join")invite="";
@@ -195,16 +230,17 @@ public partial class Controller {
     internal void ScreenCategory(){
         if(!Connected||!Secure)return;
         var tv=host.CurrentTvPlacement;
-        bool editable=tv!=null&&tv.LocationKey==key&&!host.Drafts.Contains(tv.Id)&&(!Private||Active?.Owner==true);
+        bool editable=tv!=null&&tv.LocationKey==key&&key==host.LocationKey&&!host.PlacementBusy&&!host.Drafts.Contains(tv.Id)&&(!Private||Active?.Owner==true);
         ImGui.TextUnformatted("屏幕归属");ImGui.SameLine();
         ImGui.BeginDisabled(!editable||groupTask!=null);
-        if(ImGui.BeginCombo("##assignment",Category)){
+        if(ImGui.BeginCombo("##assignment",tv==null?"未选择屏幕":Category)){
             if(ImGui.Selectable("公开",!Private)&&Private){target="";GroupCommand("transfer",screen:tv.Id);}
             foreach(var g in groups.Where(x=>x.Owner))
                 if(ImGui.Selectable(Label(g)+"##assign"+g.Id,g.Id==scope)&&g.Id!=scope){target=g.Id;GroupCommand("transfer",screen:tv.Id);}
             ImGui.EndCombo();
         }
         ImGui.EndDisabled();
+        if(host.PlacementBusy)ImGui.TextDisabled("正在保存屏幕位置，请稍候…");
         ImGui.TextDisabled("仅房主可修改小组归属。播放列表留在原处。");
         if(assignmentNote!="")ImGui.TextUnformatted(assignmentNote);
         ImGui.Separator();
