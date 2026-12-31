@@ -17,7 +17,7 @@ FIELDS = {
             'screensaverColorB','screensaverStyle','idleBrandingUrl','visualEffectMode',
             'effectIntensity','effectSpeed')
 }
-ACTIONS = {'add':ADD, **dict.fromkeys(('pause','resume','next','stop','seek','remove','retry','clear'),PLAY)}
+ACTIONS = {'add':ADD, **dict.fromkeys(('pause','resume','next','playNow','stop','seek','remove','retry','clear'),PLAY)}
 SCHEMA = """
 PRAGMA foreign_keys=ON;
 CREATE TABLE IF NOT EXISTS clubs(id TEXT PRIMARY KEY, name TEXT, owner TEXT, code TEXT UNIQUE);

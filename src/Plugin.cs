@@ -26,7 +26,7 @@ using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Bindings.ImGui;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using MediaPlayerCore.Compositing;
-[assembly:System.Reflection.AssemblyVersion("0.4.2.0")]
+[assembly:System.Reflection.AssemblyVersion("0.4.3.0")]
 namespace XivCircle;
 [Serializable] public class Settings:IPluginConfiguration {
  public Dictionary<string,GroupProfile> Profiles {get;set;}=new();
@@ -37,7 +37,7 @@ namespace XivCircle;
  public ScreenSound Sound{get;set;}=new();
  public bool CorrectDrift=true;
 }
-public record State(int Seq,string Phase,string Url,string[] Queue,int Members,int Ready,int Delay,int Wait,long Pos,long Length,string Note,Screen[] Screens,int Rights=0);
+public record State(int Seq,string Phase,string Url,string[] Queue,int Members,int Ready,int Delay,int Wait,long Pos,long Length,string Note,Screen[] Screens,int Rights=0,bool CanPlayNow=false);
 record ActionItem(string Cmd,string Url,long Pos,int Seq,string Event,Screen Screen=null);
 record Result(State State,long Sent,long Received);
 sealed class Video:IDisposable {
@@ -183,7 +183,7 @@ public partial class Controller:IDisposable {
  readonly string peer=Guid.NewGuid().ToString("N");
  readonly Queue<ActionItem> todo=new();
  static long Now=>Environment.TickCount64;
- string address,root="",key="",input="",status="",error="",editId="",loadError="";
+ string address,root="",key="",status="",error="",editId="",loadError="";
  bool open=false,preview=true,reported,manual,dragging;
  long poll,received,sample,lastSeek,frameAt,startAt;
  int volume;
@@ -217,6 +217,9 @@ public partial class Controller:IDisposable {
  internal long Length=>state?.Length??0;
  internal bool Playing=>video?.Playing==true;
  internal bool Paused=>state?.Phase=="paused";
+ readonly SeekFields seekFields=new();
+ int seekGeneration;
+ internal bool CanSeekTime=>Allowed(Playback)&&Length>0&&state?.Phase is ("playing" or "paused")&&!Url.EndsWith("#xcs-live",StringComparison.Ordinal);
  internal string Url=>state?.Url??"";
  internal string Title=>Url.Split('?')[0];
  internal int Volume=>volume;
@@ -241,7 +244,6 @@ public partial class Controller:IDisposable {
  internal void Control(string cmd,string url="")=>Enqueue(cmd,url);
  internal void Toggle()=>Enqueue(Paused?"resume":"pause");
  internal void Seek(long t)=>Enqueue("seek","",t);
- internal void Submit(string url){input=url.Trim();Add();}
  internal void Reload()=>Load(Url);
  int oldVolume=45;
  internal void Mute(){if(volume>0){oldVolume=volume;SetVolume(0);}else SetVolume(oldVolume);}
@@ -311,6 +313,7 @@ public partial class Controller:IDisposable {
          received=res.Received;sample=(res.Sent+received)/2;error="";
          if(s.Note!="")status=s.Note;
          bool changed=state?.Seq!=s.Seq||state?.Url!=s.Url;
+         if(changed){seekFields.Reset(s.Pos);seekGeneration++;dragging=false;}
          if(secondary)foreach(var tv in s.Screens)tv.Id=scope+"."+tv.Id;
          if((all||secondary)&&s.Screens.Length==0){if(video!=null)Reset();}
          else if(changed||state?.Screens.Length==0&&video==null&&loadError=="")Load(s.Url);
@@ -368,6 +371,7 @@ public partial class Controller:IDisposable {
     Change("");root="";host.PrepareCircle();cfg.ResumeMode="off";InitGroups();host.UseServer("",true);error="";
     host.StudioMenu(command);host.ShowVideo();
  }
+ static readonly bool ShowLiveControls=false;
  void Streams(){
     if(!ImGui.CollapsingHeader("直播"))return;
     ImGui.TextWrapped("这里只填观看端的拉流地址。OBS 推流地址和密钥留在 OBS，切勿分享。");
@@ -399,6 +403,13 @@ public partial class Controller:IDisposable {
     ImGui.SameLine();if(ImGui.Button("屏幕设置"))host.StudioMenu("screen");
     ImGui.SameLine();if(ImGui.Button("小组")){groupOpen=!groupOpen;if(groupOpen)refreshAt=0;}
     ImGui.SameLine();if(ImGui.Button("浮窗"))host.StudioMenu("video");
+    if(Connected||host.Config.ServerUrl!=""){
+        ImGui.SameLine();
+        if(ImGui.Button("断开连接")){
+            if(Connected){Change("");root="";host.PrepareCircle();}
+            cfg.ResumeMode="off";InitGroups();host.UseServer("",true);return;
+        }
+    }
     if(host.FloatOpen){
         bool locked=host.Config.FloatLocked;
         if(ImGui.Checkbox("锁定浮窗并穿透鼠标",ref locked)){host.Config.FloatLocked=locked;host.Config.Save();}
@@ -406,7 +417,7 @@ public partial class Controller:IDisposable {
         if(!locked)ImGui.TextDisabled("拖动画面移动，拖动右下角缩放。再次点击「浮窗」关闭。");
     }
     if(!host.RuntimeReady){ImGui.TextWrapped("正在下载XivMediaplayer依赖，请等待下载完成。如有报错，请在下载窗口重试。");return;}
-    if(!all)Streams();
+    if(ShowLiveControls&&!all)Streams();
     ImGui.Separator();
     if(root==""){
        ImGui.TextWrapped("填写你信任的同步服务器地址。连接后下次启动会自动重连并加载同地点成员提交的网页视频，不限制室外域名。");
@@ -421,14 +432,8 @@ public partial class Controller:IDisposable {
            if(Link(a)&&new Uri(a).Query==""&&new Uri(a).Fragment==""){cfg.ResumeMode="classic";address=cfg.Server=a;InitGroups();host.UseServer(a,true);error="";}else error="地址无效";
        }
        ImGui.SameLine();if(ImGui.Button("清除地址")){cfg.Server=address="";cfg.ResumeMode="off";InitGroups();host.UseServer("",true);}
-    }else{
-       ImGui.TextUnformatted(key==""?"等待进入游戏":key);ImGui.SameLine();
-       if(ImGui.Button("断开")){Change("");root="";host.PrepareCircle();cfg.ResumeMode="off";InitGroups();host.UseServer("",true);return;}
-    }
-    if(!Connected && host.Config.ServerUrl!=""){
-       ImGui.TextUnformatted("经典模式已连接");
-       ImGui.SameLine();if(ImGui.Button("断开经典同步")){cfg.ResumeMode="off";InitGroups();host.UseServer("",true);}
-    }
+    }else if(key=="")ImGui.TextUnformatted("等待进入游戏");
+    if(!Connected && host.Config.ServerUrl!="")ImGui.TextUnformatted("经典模式已连接");
     if(Connected)DrawWatching();
     if(error!="")ImGui.TextWrapped(error.Replace("%","%%"));
     if(state==null||all)return;
@@ -436,11 +441,7 @@ public partial class Controller:IDisposable {
     string label=s.Phase switch{"loading"=>"等待就绪 · "+s.Wait+" 秒","paused"=>"已暂停","playing"=>startAt>Now?$"{(startAt-Now)/1000.0:F1} 秒后开播":"播放中",_=>"等待点播"};
     ImGui.TextUnformatted($"{label}    就绪 {s.Ready}/{s.Members}    进度 {Target()/1000} / {s.Length/1000} 秒");
     if(s.Url!="")ImGui.TextUnformatted(s.Url.EndsWith("#xcs-live",StringComparison.Ordinal)?"当前 · 直播（各端缓冲可能不同）":"当前 · "+s.Url.Split('?')[0]);
-    ImGui.BeginDisabled(!Allowed(AddLink));
-    ImGui.InputText("链接",ref input,4096);
-    if(ImGui.Button("粘贴并排队")){input=ImGui.GetClipboardText()??"";Add();}
-    ImGui.SameLine();if(ImGui.Button("加入列表"))Add();
-    ImGui.EndDisabled();ImGui.SameLine();ImGui.TextUnformatted(status);
+    if(status!="")ImGui.TextUnformatted(status);
     if(ScreenStatus!="")ImGui.TextUnformatted(ScreenStatus);
     ImGui.BeginDisabled(!Allowed(Playback));
     if(ImGui.Button(s.Phase=="paused"?"继续":"暂停"))Enqueue(s.Phase=="paused"?"resume":"pause");
@@ -449,9 +450,18 @@ public partial class Controller:IDisposable {
     ImGui.BeginDisabled(!Allowed(Playback));ImGui.SameLine();if(ImGui.Button("全员重新准备"))Enqueue("retry");
     if(s.Length>0){
         int seek=dragging?seekValue:(int)(Target()/1000);
-        FineTune.Integer("进度",ref seek,0,(int)(s.Length/1000),out bool seekDone,out dragging);
+        float gap=ImGui.GetStyle().ItemSpacing.X;
+        float reserve=SeekFields.Width+gap;
+        bool inline=ImGui.GetContentRegionAvail().X>=reserve+ImGui.CalcTextSize("进度").X+2*ImGui.GetFrameHeight()+3*gap+80;
+        FineTune.Integer("进度",ref seek,0,(int)(s.Length/1000),out bool seekDone,out dragging,inline?reserve:0);
         seekValue=seek;
         if(seekDone)Enqueue("seek","",seekValue*1000L);
+        if(inline)ImGui.SameLine();
+        ImGui.PushID(seekGeneration);
+        ImGui.BeginDisabled(!CanSeekTime);
+        seekFields.Draw(s.Length,Seek);
+        ImGui.EndDisabled();
+        ImGui.PopID();
     }
     ImGui.EndDisabled();
     if(!cfg.Sound.Unified&&host.HasAudioScreens){
@@ -469,9 +479,16 @@ public partial class Controller:IDisposable {
     if(preview&&frame!=null){float w=Math.Min(460,ImGui.GetContentRegionAvail().X);ImGui.Image(frame.Handle,new Vector2(w,w*9/16));}
     ImGui.Separator();
     if(ImGui.CollapsingHeader($"待播列表 ({s.Queue.Length})###list",ImGuiTreeNodeFlags.DefaultOpen)){
+        if(!s.CanPlayNow&&s.Queue.Length>0)ImGui.TextDisabled("服务器升级后可使用立即播放");
         ImGui.BeginDisabled(!Allowed(Playback));
         int i=0;foreach(var u in s.Queue){
-          if(ImGui.SmallButton("移除##"+i))Enqueue("remove",u);
+          ImGui.PushID(u);
+          ImGui.BeginDisabled(!s.CanPlayNow);
+          if(ImGui.SmallButton("立即播放"))Enqueue("playNow",u);
+          ImGui.EndDisabled();
+          ImGui.SameLine();
+          if(ImGui.SmallButton("移除"))Enqueue("remove",u);
+          ImGui.PopID();
           ImGui.SameLine();ImGui.TextUnformatted($"{++i}. {u.Split('?')[0]}");
         }
         if(ImGui.Button("清空待播"))Enqueue("clear");
@@ -513,13 +530,13 @@ public partial class Controller:IDisposable {
     }
  }
  int seekValue;
- void Add(){
+ internal void Submit(string input){
     if(!Allowed(AddLink)){host.PrintErrorChat("[同看] 房主未授予添加链接权限");return;}
     input=input.Trim();
     if(!Link(input)){status="请使用网页视频或直链";host.PrintErrorChat("[同看] "+status);return;}
     if(key==""||todo.Count>=32){status="暂时无法提交，请稍后重试";host.PrintErrorChat("[同看] "+status);return;}
-    if(input==Url && Failure!=""){Reload();input="";status="正在本机重试";return;}
-    Enqueue("add",input);input="";status="已提交";
+    if(input==Url && Failure!=""){Reload();status="正在本机重试";return;}
+    Enqueue("add",input);status="已提交";
     host.PrintChat(Url==""?"[同看] 已提交，正在等待服务器响应。":"[同看] 已提交到播放列表。");
  }
  void SaveScreen()=>Enqueue("save","",0,new Screen{Id=editId,PositionX=pos.X,PositionY=pos.Y,PositionZ=pos.Z,ScaleX=width,ScaleY=width*9/16,RotationX=rot.X,RotationY=rot.Y,RotationZ=rot.Z});

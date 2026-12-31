@@ -26,4 +26,28 @@ for i in range(35,65):
 assert r["delay"]==3000
 assert call(65,1,3,True,"next",event="unique")["phase"]=="idle"
 assert call(66,1,4,True,"next",event="unique")["seq"]==4
+for t,item in enumerate("ABCD",67):
+    call(t,cmd="add",item=item)
+call(71,1,5,True)
+call(72,2,5,True)
+r=call(76,1,5,True,"playNow","C",event="switch")
+assert r["canPlayNow"] and r["seq"]==6 and r["url"].endswith("/C")
+assert r["queue"]==["https://example.org/B","https://example.org/D"]
+assert r["phase"]=="loading" and r["pos"]==r["length"]==r["ready"]==0
+assert call(77,2,5,True,"playNow","B")["seq"]==6
+assert call(78,1,6,True,"playNow","D",event="switch")["seq"]==6
+assert call(79,1,6,True,"playNow","A")["phase"]=="loading"
+assert call(80,2,6,True)["delay"]==3000
+assert call(81,1,6,True,"next")["url"].endswith("/B")
+print("PASS immediate switch, discard, queue order, stale picks, replay and readiness")
+call(82,1,7,True)
+call(83,2,7,True)
+call(87,1,7,True,"pause")
+assert call(88,1,7,True,"seek")["pos"]==2000
+other=call(89,2,7,True)
+assert other["phase"]=="paused" and other["pos"]==2000
+call(90,2,7,True,"resume")
+assert call(92,1,7,True,"seek")["pos"]==2000
+assert call(93,2,7,True)["pos"]==3000
+print("PASS synced exact seek while paused and playing")
 print("PASS readiness barrier, late join, pause, resume, queue, stale command, disconnect, timeout, idempotence")

@@ -146,6 +146,14 @@ def session(key,msg,t):
             else: s["queue"].append(url)
         elif cmd=="clear": s["queue"].clear()
         elif cmd=="leave": p.pop(peer,None)
+        elif cmd=="playNow":
+            url=msg.get("url")
+            if not same or url not in s["queue"]:
+                note="播放内容或待播列表已变化，请重新选择"
+            else:
+                s["queue"].remove(url)
+                select(url)
+                note="已切换，等待成员就绪"
         elif same:
             if cmd=="next": next_item()
             elif cmd=="stop": s["queue"].clear(); select("")
@@ -163,7 +171,7 @@ def session(key,msg,t):
     return 200,dict(seq=s["seq"],phase=s["phase"],url=s["url"],queue=s["queue"][:],members=len(p),ready=count,
         delay=max(0,round((s["start"]-t)*1000)) if s["phase"]=="playing" else 0,
         wait=max(0,round(30-(t-s["start"]))) if s["phase"]=="loading" else 0,
-        pos=position(),length=s["length"],note=note,screens=list(ROOMS.get(key,{}).get("tvs",{}).values()))
+        pos=position(),length=s["length"],note=note,canPlayNow=True,screens=list(ROOMS.get(key,{}).get("tvs",{}).values()))
 
 
 GROUPS=None

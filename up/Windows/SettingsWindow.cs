@@ -289,8 +289,7 @@ namespace XivMediaPlayer.Windows
                 }
                 _plugin.Config.Save();
             }
-            ImGui.TextWrapped(
-              Localize("Videos: buffered local download for reliable playback and seeking. Live streams are detected automatically and play via HLS instead. Requires cookies for most YouTube content."));
+            ImGui.TextWrapped("点播会先在本地缓冲以便拖动进度。部分 YouTube 视频需要登录。");
 
             DrawYouTubeHelperSection();
 

@@ -118,6 +118,21 @@ namespace XivMediaPlayer.Windows {
       }
     }
 
+    private static void DrawSurface(ImDrawListPtr draw, IntPtr handle, Vector2 pos, Vector2 size, Vector2 uv){
+      if(handle!=IntPtr.Zero){
+        var texture=System.Runtime.CompilerServices.Unsafe.As<IntPtr,ImTextureID>(ref handle);
+        draw.AddImage(texture,pos,pos+size,Vector2.Zero,uv);
+        return;
+      }
+      // The idle surface is purely visual, including when the float is click-through.
+      draw.AddRectFilled(pos,pos+size,0x59251b14);
+      draw.AddRect(pos+Vector2.One,pos+size-Vector2.One,0x99ffffff);
+      const string caption="等待播放";
+      var label=ImGui.CalcTextSize(caption);
+      if(size.X>label.X+16 && size.Y>label.Y+8)
+        draw.AddText(pos+(size-label)*0.5f,0xccffffff,caption);
+    }
+
     public void Draw(){
       if(!IsOpen||_disposed)return;
       var c=_plugin.Config;
@@ -128,18 +143,19 @@ namespace XivMediaPlayer.Windows {
       if(_plugin.Shared){
         handle=_plugin.Circle?.Texture??IntPtr.Zero;
         w=tw=XivCircle.Video.W;h=th=XivCircle.Video.H;
-      }else GetCurrentVideoTexture(out handle,out w,out h,out tw,out th);
-      if(w<=0||h<=0)return;
+      }else GetCurrentVideoTexture(out handle,out w,out h,out tw,out th,allowBlackFrame:false);
+      if(handle==IntPtr.Zero||w<=0||h<=0){
+        handle=IntPtr.Zero;w=tw=16;h=th=9;
+      }
       if(tw<=0||tw>w)tw=w;
       if(th<=0||th>h)th=h;
       float aspect=(float)tw/th;
       var box=FloatLayout.Fit(view.Size,c.FloatX,c.FloatY,c.FloatWidth,aspect);
       var pos=view.Pos+box.Pos;
       var uv=new Vector2((float)tw/w,(float)th/h);
-      var texture=System.Runtime.CompilerServices.Unsafe.As<IntPtr,ImTextureID>(ref handle);
       if(c.FloatLocked){
         // No ImGui window, input item, or focus target exists in locked mode.
-        if(handle!=IntPtr.Zero)ImGui.GetBackgroundDrawList(view).AddImage(texture,pos,pos+box.Size,Vector2.Zero,uv);
+        DrawSurface(ImGui.GetBackgroundDrawList(view),handle,pos,box.Size,uv);
         return;
       }
       ImGui.SetNextWindowPos(pos,ImGuiCond.Always);
@@ -152,8 +168,7 @@ namespace XivMediaPlayer.Windows {
       try{
         if(!visible)return;
         var draw=ImGui.GetWindowDrawList();
-        if(handle!=IntPtr.Zero)draw.AddImage(texture,pos,pos+box.Size,Vector2.Zero,uv);
-        else draw.AddRectFilled(pos,pos+box.Size,0xff000000);
+        DrawSurface(draw,handle,pos,box.Size,uv);
         ImGui.SetCursorScreenPos(pos);
         ImGui.InvisibleButton("##drag",box.Size);
         var mouse=ImGui.GetMousePos();
@@ -190,7 +205,7 @@ namespace XivMediaPlayer.Windows {
     /// Returns the current video frame texture pointer and dimensions,
     /// or a black 16:9 placeholder if no video is playing.
     /// </summary>
-    public void GetCurrentVideoTexture(out IntPtr srv, out int width, out int height, out int trueWidth, out int trueHeight) {
+    public void GetCurrentVideoTexture(out IntPtr srv, out int width, out int height, out int trueWidth, out int trueHeight, bool allowBlackFrame=true) {
         trueWidth = 0;
         trueHeight = 0;
       lock (_textureLock) {
@@ -200,7 +215,7 @@ namespace XivMediaPlayer.Windows {
             height = _videoTexture.Height;
             trueWidth = _videoTexture.TrueWidth;
             trueHeight = _videoTexture.TrueHeight;
-        } else if (_blackFrame != null) {
+        } else if (allowBlackFrame && _blackFrame != null) {
             var handle = _blackFrame.Handle;
             srv = System.Runtime.CompilerServices.Unsafe.As<Dalamud.Bindings.ImGui.ImTextureID, IntPtr>(ref handle);
             width = _blackFrame.Width;

@@ -21,10 +21,10 @@ internal static class FineTune {
         save|=ImGui.IsItemDeactivated();
         return Repeat(Environment.TickCount64,ImGui.IsItemActivated(),held,ref started,ref next);
     }
-    static void Width(string label){
+    static void Width(string label,float extra=0){
         float reserve=2*ImGui.GetFrameHeight()+3*ImGui.GetStyle().ItemSpacing.X+
             ImGui.CalcTextSize(label.Split("##")[0]).X;
-        ImGui.SetNextItemWidth(Math.Max(40,ImGui.GetContentRegionAvail().X-reserve));
+        ImGui.SetNextItemWidth(Math.Max(40,ImGui.GetContentRegionAvail().X-reserve-extra));
     }
     internal static bool Number(string label,ref float value,float speed,float min,float max,string format,float step,ref bool save){
         ImGui.PushID(label);
@@ -37,9 +37,9 @@ internal static class FineTune {
         ImGui.PopID();
         return changed||before!=value;
     }
-    internal static bool Integer(string label,ref int value,int min,int max,out bool save,out bool active){
+    internal static bool Integer(string label,ref int value,int min,int max,out bool save,out bool active,float extra=0){
         ImGui.PushID(label);
-        Width(label);
+        Width(label,extra);
         bool changed=ImGui.SliderInt(label,ref value,min,max);
         active=ImGui.IsItemActive();
         save=ImGui.IsItemDeactivatedAfterEdit();

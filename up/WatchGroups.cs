@@ -19,6 +19,11 @@ public class GroupProfile {
     public Dictionary<string,string> MemberNotes {get;set;}=new();
     public Dictionary<string,string> Codes {get;set;}=new();
     public string GroupLabel(string id)=>GroupNotes.GetValueOrDefault(id)??Codes.GetValueOrDefault(id)??("小组 · "+id[..8]);
+    public bool GroupNoteTaken(string id,string value,IEnumerable<string> joined){
+        value=value.Trim();
+        return value.Length>0&&joined.Any(other=>other!=id&&GroupNotes.TryGetValue(other,out var note)
+            &&string.Equals(note?.Trim(),value,StringComparison.OrdinalIgnoreCase));
+    }
     public string MemberLabel(string uid)=>MemberNotes.GetValueOrDefault(uid)??uid[..8];
     internal string Number()=>Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
         System.Text.Encoding.UTF8.GetBytes(Secret)))[..8].ToLowerInvariant();
@@ -80,7 +85,7 @@ public partial class Controller {
         all=profile.All=showAll;
         scope=profile.Selected=id;assignmentNote="";
         rights=Private?Active?.Rights??0:127;
-        input=target=confirm="";dragging=false;
+        target=confirm="";dragging=false;
         host.UseServer(root,true);
         refreshAt=0;
     }
@@ -172,6 +177,7 @@ public partial class Controller {
         if(groupTask==null&&Now>=refreshAt&&(open||all||Private||groupOpen||host.EditingPlacement))GroupCommand("list");
     }
     void DrawWatching(){
+        if(Secure)ImGui.AlignTextToFramePadding();
         ImGui.TextUnformatted("正在观看");ImGui.SameLine();
         if(!Secure){ImGui.TextUnformatted("公开");return;}
         ImGui.BeginDisabled(groupTask!=null&&operation!="list");
@@ -217,9 +223,8 @@ public partial class Controller {
         return false;
     }
     void NotePopup(Dictionary<string,string> notes,string id,string type){
-        bool right=ImGui.IsItemClicked(ImGuiMouseButton.Right);
         NextGroupButton();
-        if(GroupButton("备注##"+id)||right)ImGui.OpenPopup("note_"+id);
+        if(GroupButton("备注##"+id))ImGui.OpenPopup("note_"+id);
         if(!ImGui.BeginPopup("note_"+id))return;
         if(ImGui.IsWindowAppearing())noteText=notes.GetValueOrDefault(id)??"";
         ImGui.TextUnformatted(type+"备注 · 仅本机可见");
@@ -227,6 +232,10 @@ public partial class Controller {
         string value=noteText.Trim();
         bool valid=value.Length<=32&&!value.Any(char.IsControl)&&!value.Contains('#')&&!value.Contains('%');
         if(!valid)ImGui.TextUnformatted("最多 32 个字符，不能包含 # 或 %");
+        else if(ReferenceEquals(notes,profile.GroupNotes)&&profile.GroupNoteTaken(id,value,groups.Select(g=>g.Id))){
+            valid=false;
+            ImGui.TextUnformatted("其他小组已使用此备注，请换一个名称。");
+        }
         ImGui.BeginDisabled(!valid);
         bool save=GroupButton("保存");
         ImGui.EndDisabled();
@@ -250,13 +259,10 @@ public partial class Controller {
         }finally{ImGui.End();}
     }
     void GroupPanel(){
-        ImGui.TextUnformatted("右键小组或成员可设置本机备注");
-        if(memberId.Length>=8){
-            ImGui.TextUnformatted("我 · "+(profile.MemberNotes.GetValueOrDefault(memberId)??myNumber));
-            NotePopup(profile.MemberNotes,memberId,"成员");
+        if(myNumber.Length>0){
+            ImGui.TextUnformatted("我的编号："+myNumber);
             NextGroupButton();
             if(GroupButton("复制编号"))ImGui.SetClipboardText(myNumber);
-            if(profile.MemberNotes.ContainsKey(memberId))ImGui.TextDisabled("成员编号："+myNumber);
         }
         ImGui.Separator();
         ImGui.BeginDisabled(groupTask!=null);
@@ -296,13 +302,14 @@ public partial class Controller {
         foreach(var m in g.Members){
             ImGui.PushID(m.Uid);
             string number=m.Number is {Length:8}?m.Number:m.Uid[..8];
-            string label=(profile.MemberNotes.GetValueOrDefault(m.Uid)??number)+(m.Owner?"（房主）":"")+(memberId==m.Uid?"（我）":"");
+            bool self=m.Uid==memberId;
+            string label=(self?number:profile.MemberNotes.GetValueOrDefault(m.Uid)??number)+(m.Owner?"（房主）":"")+(self?"（我）":"");
             bool expanded=ImGui.TreeNodeEx(label+"###member",ImGuiTreeNodeFlags.NoTreePushOnOpen);
-            NotePopup(profile.MemberNotes,m.Uid,"成员");
+            if(!self)NotePopup(profile.MemberNotes,m.Uid,"成员");
             if(expanded){
                 ImGui.TextUnformatted("成员编号："+number);NextGroupButton();
                 if(GroupButton("复制"))ImGui.SetClipboardText(number);
-                if(g.Owner&&m.Uid!=memberId){
+                if(g.Owner&&!self){
                     ImGui.BeginDisabled(groupTask!=null);
                     for(int i=0;i<PermissionLabels.Length;i++){
                         int bit=1<<i;bool enabled=(m.Rights&bit)!=0;

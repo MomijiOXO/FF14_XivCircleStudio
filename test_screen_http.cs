@@ -21,6 +21,15 @@ profileType.GetProperty("Managed").SetValue(profile,"managed");
 profileType.GetProperty("Selected").SetValue(profile,"playing");
 Values("GroupNotes")[groupId]="周末";
 Values("MemberNotes")[uid]="朋友";
+string secondGroup=new string('c',32);
+bool Taken(string id,string note)=>(bool)profileType.GetMethod("GroupNoteTaken").Invoke(profile,
+    new object[]{id,note,new[]{groupId,secondGroup}});
+Values("GroupNotes")[secondGroup]="Movie";
+if(!Taken(secondGroup," 周末 ")||!Taken(groupId,"movie")||Taken(groupId,"周末")||
+   Taken(secondGroup,"朋友")||Taken(secondGroup,"   "))throw new Exception("Group note validation failed");
+Values("GroupNotes").Remove(secondGroup);
+if(Taken(groupId,"Movie"))throw new Exception("Note still reserved after reset");
+Console.WriteLine("PASS unique group notes, trim, case, self, member independence and reset");
 Values("Codes")[groupId]="ZXCVBNMQ2345";
 profile=System.Text.Json.JsonSerializer.Deserialize(System.Text.Json.JsonSerializer.Serialize(profile,profileType),profileType);
 if(Label("GroupLabel",groupId)!="周末"||Label("MemberLabel",uid)!="朋友")throw new Exception("Lost local notes");
