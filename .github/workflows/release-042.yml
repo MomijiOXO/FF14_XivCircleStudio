@@ -1,0 +1,35 @@
+name: Release Studio 0.4.2
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-042.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'MomijiOXO/FF14_XivCircleStudio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and import 0.4.2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha256sum -c <<'CHECK'
+          e4f35b080c0b1ef2900b407b88386a4b4a538cfcaeabd14a21819a3643c4a67f  XivCircleStudio-0.4.2-source.zip
+          764baabcc02f4d00aa210bacf476b9583dea14fa00eb4decb3249c3581a97840  XivCircleStudio-0.4.2.zip
+          CHECK
+          unzip -oq XivCircleStudio-0.4.2-source.zip
+          unzip -p XivCircleStudio-0.4.2.zip XivCircleStudio.json | jq -e --slurpfile feed repo.json '.AssemblyVersion=="0.4.2.0" and .AssemblyVersion==$feed[0][0].AssemblyVersion and .IconUrl!=null and .IconUrl==$feed[0][0].IconUrl'
+          unzip -p XivCircleStudio-0.4.2.zip images/icon.png | cmp - images/icon.png
+          echo 'b4a0519e99f1c7d383a02a366866dca9a8399b022972eeb7661cd0a8f51977a1  server/upgrade_042.py' | sha256sum -c -
+          for f in server/test*.py; do python3 -B "$f"; done
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git rm --cached XivCircleStudio-0.4.2.zip XivCircleStudio-0.4.2-source.zip
+          git add README.md build.ps1 up src core server test*.cs repo.json
+          git commit -m 'Allow removed members to rejoin and standardize group buttons' -m 'Co-authored-by: Codex <noreply@openai.com>'
+          git push origin HEAD:main
+          gh release create v0.4.2 XivCircleStudio-0.4.2.zip XivCircleStudio-0.4.2-source.zip --target "$(git rev-parse HEAD)" --title 'XivCircle Studio 0.4.2' --notes '小组页操作按钮统一尺寸。移除成员不再拉黑，原小组码可立即重新加入，成员编号保留，权限重置为仅观看。旧限制停用。服务端请同步升级 server/groups.py，旧服务端无法执行新版移除操作。对应源码见 XivCircleStudio-0.4.2-source.zip。'
