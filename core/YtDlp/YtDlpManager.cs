@@ -93,6 +93,7 @@ namespace MediaPlayerCore.YtDlp
 
         /// <summary>HTTP headers from the most recent yt-dlp format resolve (-j).</summary>
         public Dictionary<string, string>? LastResolvedHttpHeaders { get; private set; }
+        public string? LastLivePage { get; private set; }
 
         private sealed class SabrSession
         {
@@ -855,6 +856,7 @@ namespace MediaPlayerCore.YtDlp
             try
             {
                 LastResolvedHttpHeaders = null;
+                LastLivePage = null;
                 bool? youTubeLive = IsYouTubeUrl(url) ? await ProbeYouTubeLiveBroadcastAsync(url).ConfigureAwait(false) : false;
 
                 if (EnableSabrProxy && IsYouTubeUrl(url))
@@ -1530,6 +1532,9 @@ namespace MediaPlayerCore.YtDlp
             {
                 // Inject cookies if available (e.g. from VRCVideoCacher browser extension)
                 string fullArgs = ProxyArgs(url) + (withCommonArgs ? BuildCommonArgs(isLiveYouTube, forceYouTubeClient) : "") + arguments;
+                // BiliLive must trust the same local issuers as the Windows browser. Keep TLS verification enabled.
+                if (Uri.TryCreate(url, UriKind.Absolute, out var page) && page.Host=="live.bilibili.com")
+                    fullArgs = "--compat-options no-certifi " + fullArgs;
                 var psi = new ProcessStartInfo
                 {
                     FileName = _ytDlpPath,
@@ -1798,6 +1803,7 @@ namespace MediaPlayerCore.YtDlp
                     isLiveYouTube: isLiveYouTube,
                     forceYouTubeClient: forceYouTubeClient);
                 YtDlpMetadata? info = TryParseYtDlpJson(result);
+                if (info?.IsLiveBroadcast == true) LastLivePage = url;
                 if (info?.HttpHeaders != null && info.HttpHeaders.Count > 0)
                 {
                     LastResolvedHttpHeaders = info.HttpHeaders;

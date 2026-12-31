@@ -100,6 +100,7 @@ namespace XivMediaPlayer
         public float LivestreamVolume { get => _livestreamVolume; set => _livestreamVolume = value; }
 
         public bool FloatLocked { get; set; }
+        public float ScreenSidebarWidth { get; set; } = 196f;
         public float FloatX { get; set; } = 32;
         public float FloatY { get; set; } = 72;
         public float FloatWidth { get; set; } = 480;

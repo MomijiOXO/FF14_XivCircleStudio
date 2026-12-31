@@ -10,17 +10,23 @@ public partial class Controller {
     readonly Dictionary<string,Controller> views=new();
     readonly bool secondary;
     bool denied;
-    internal string LocalId(string id)=>id[(scope.Length+1)..];
+    internal string LocalId(string id)=>id.StartsWith(scope+".",StringComparison.Ordinal)?id[(scope.Length+1)..]:id;
     internal string AudioKey=>root+"|"+ScopePath+"|"+key;
     internal Controller ViewFor(TvPlacement tv){
-        if(!all||tv?.Id==null||tv.Id.Length<2)return null;
+        if(!all||tv?.Id==null)return null;
+        if(editing!=scope && host.RoomTvPlacements.Contains(tv))return views.GetValueOrDefault(editing);
         int split=tv.Id.IndexOf('.');
         return split>=0&&views.TryGetValue(tv.Id[..split],out var v)&&v.state!=null&&
                Array.IndexOf(v.state.Screens,tv)>=0?v:null;
     }
-    internal void AppendViews(List<TvPlacement> screens){
-        if(all)foreach(var v in views.Values)if(v.state!=null&&v.key==host.LocationKey)
-            screens.AddRange(v.state.Screens);
+    internal List<TvPlacement> WatchingScreens(List<TvPlacement> editor){
+        return ScreenDirectory.ForPlayback(scope,editing,editor,host.LocationKey,key,state?.Screens);
+    }
+    internal void AppendViews(List<TvPlacement> screens,List<TvPlacement> editor){
+        if(all)foreach(var v in views.Values)if(v.key==host.LocationKey){
+            if(v.scope==editing)screens.AddRange(editor);
+            else if(v.state!=null)screens.AddRange(v.state.Screens);
+        }
     }
     // Each additional scope owns a player and a synchronization session, never UI callbacks.
     Controller(Controller owner,string id){
@@ -56,11 +62,11 @@ public partial class Controller {
     }
     void DrawFocus(){
         if(Transferring)return;
-        ImGui.TextWrapped("可在各屏幕底部粘贴链接。当前编辑范围："+Category);
+        ImGui.TextWrapped("可在各屏幕底部粘贴链接。当前播放控制范围："+Category);
         foreach(var v in views.Values){
             if(v.state==null||v.state.Screens.Length==0)continue;
             ImGui.PushID(v.scope+"focus");
-            bool focus=ImGui.SmallButton("编辑屏幕");
+            bool focus=ImGui.SmallButton("控制播放");
             ImGui.SameLine();ImGui.TextUnformatted(v.Category+" · "+v.state.Screens.Length+" 块 "+v.ScreenStatus);
             ImGui.PopID();
             if(focus){SwitchScope(v.scope,true);return;}

@@ -51,3 +51,23 @@ assert call(92,1,7,True,"seek")["pos"]==2000
 assert call(93,2,7,True)["pos"]==3000
 print("PASS synced exact seek while paused and playing")
 print("PASS readiness barrier, late join, pause, resume, queue, stale command, disconnect, timeout, idempotence")
+
+# A viewer joins at 10:00 and spends 5 seconds loading. Keep the original clock and queue.
+def late(t,peer,ready=False,cmd='',url=''):
+    return c.session(('group_a','zone_late'),dict(peer=str(peer)*32,seq=1,ready=ready,
+        length=1800000,cmd=cmd,url=url,event=str(t)+cmd),t)[1]
+late(0,1,cmd='add',url='https://example.org/film')
+assert late(1,1,True)['delay']==3000
+late(2,1,True,'add','https://example.org/next')
+for t in range(5,605,5):late(t,1,True)
+assert late(604,2)['pos']==600000
+assert late(608,1,True)['pos']==604000
+r=late(609,2,True)
+assert (r['phase'],r['pos'],r['seq'],r['delay'])==('playing',605000,1,0)
+assert r['queue']==['https://example.org/next']
+assert late(610,1,True,'pause')['pos']==606000
+late(611,3)
+r=late(615,3,True)
+assert (r['phase'],r['pos'],r['seq'])==('paused',606000,1)
+assert late(616,1,True)['pos']==606000
+print('PASS group late join after 5s loading, uninterrupted clock, queue and paused position')

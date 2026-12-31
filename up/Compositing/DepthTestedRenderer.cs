@@ -478,18 +478,16 @@ float4 PS(VS_OUT input) : SV_TARGET {
       isInside = (t > 0.0 && u >= 0.0 && u <= 1.0 && v >= 0.0 && v <= 1.0);
       
       sampleUV = uv;
-      if (VideoAspectRatio > 0) {
+      if (VideoAspectRatio > 0 && ShowScreensaver < 0.5) {
             float tvAspect = length(tvRight) / length(tvDown);
             float aspectDiff = abs(tvAspect - VideoAspectRatio) / max(tvAspect, VideoAspectRatio);
             if (aspectDiff > 0.005) {
                 if (VideoAspectRatio > tvAspect) {
-                    // Video is wider than the TV. Pillarbox (side bars).
-                    float scale = tvAspect / VideoAspectRatio;
-                    sampleUV.x = (sampleUV.x - 0.5) * scale + 0.5;
+                    // Wide content: letterbox above and below.
+                    sampleUV.y = (sampleUV.y - 0.5) * (VideoAspectRatio / tvAspect) + 0.5;
                 } else {
-                    // Video is taller than the TV. Letterbox (top/bottom bars).
-                    float scale = VideoAspectRatio / tvAspect;
-                    sampleUV.y = (sampleUV.y - 0.5) * scale + 0.5;
+                    // Portrait content: pillarbox on both sides. Keep the controls in screen UVs.
+                    sampleUV.x = (sampleUV.x - 0.5) * (tvAspect / VideoAspectRatio) + 0.5;
                 }
             }
         }
@@ -544,10 +542,10 @@ float4 PS(VS_OUT input) : SV_TARGET {
 
   if (isInside && occlusion < 0.999 && LightingOnly < 0.5) {
       // Draw unoccluded TV
-      bool isOutOfBounds = (sampleUV.x < 0 || sampleUV.x > 1 || sampleUV.y < 0 || sampleUV.y > 1);
+      bool isOutOfBounds = (sampleUV.x < 0 || sampleUV.x > UVRightEdge || sampleUV.y < 0 || sampleUV.y > UVBottomEdge);
       
       if (isOutOfBounds && ShowScreensaver < 0.5) {
-          color = float4(0, 0, 0, IsProjectorMode > 0.5 ? 0.0 : 1.0);
+          color = float4(0, 0, 0, IsProjectorMode > 0.5 ? 0.0 : saturate(Opacity));
       } else {
           color = isOutOfBounds ? float4(0, 0, 0, 1.0) : SampleVideoWithFx(sampleUV);
           color = ApplyAudioSpectrumOverlay(color, uv);

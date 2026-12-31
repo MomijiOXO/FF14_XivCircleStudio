@@ -16,6 +16,7 @@ public class GroupProfile {
     public string Managed {get;set;}="";
     public string Secret {get;set;}="";
     public string Selected {get;set;}="";
+    public string Editing {get;set;}="";
     public Dictionary<string,string> GroupNotes {get;set;}=new();
     public Dictionary<string,string> MemberNotes {get;set;}=new();
     public Dictionary<string,string> Codes {get;set;}=new();
@@ -45,10 +46,11 @@ public partial class Controller {
     int rights=127;
     Task<GroupList> groupTask;
     internal bool Transferring=>groupTask!=null&&operation=="transfer";
-    string transferLocation="",transferSource="";
+    string transferLocation="",transferSource="",transferScreen="";
     string operation="",memberId="";
     long refreshAt;
     bool groupOpen,all;
+    static readonly bool ShowAllScopes=false;
     string managed="",myNumber="",assignmentNote="";
     WatchGroup Managed=>groups.FirstOrDefault(g=>g.Id==managed);
     string[] visibleScopes=Array.Empty<string>();
@@ -65,7 +67,8 @@ public partial class Controller {
         managed=myNumber=assignmentNote="";all=false;visibleScopes=Array.Empty<string>();
         memberId="";groupTask=null;groups=Array.Empty<WatchGroup>();
         invite=submittedCode=noteText=target=confirm=groupNote="";refreshAt=0;
-        scope="";rights=127;profile=null;
+        ResetDirectory("");
+        editing=scope="";rights=127;profile=null;
         if(!Connected)return;
         cfg.Profiles??=new();
         var address=new Uri(root).AbsoluteUri.TrimEnd('/');
@@ -79,20 +82,25 @@ public partial class Controller {
         }
         profile.GroupNotes??=new();profile.MemberNotes??=new();profile.Codes??=new();
         managed=ValidId(profile.Managed)?profile.Managed:"";
-        all=Secure&&profile.All;
+        // Older profiles also store the last primary scope. Keep that selection, never start hidden players.
+        if(!ShowAllScopes&&profile.All){profile.All=false;host.Config.Save();}
+        all=ShowAllScopes&&Secure&&profile.All;
         if(!string.IsNullOrEmpty(profile.Selected)&&Secure&&ValidId(profile.Selected)){
             scope=profile.Selected;rights=0;
         }
+        if(Secure&&ValidId(profile.Editing))editing=profile.Editing;
     }
     static bool ValidId(string id)=>id!=null&&id.Length==32&&id.All(Uri.IsHexDigit);
     void SwitchScope(string id,bool showAll=false){
         if(id!=""&&!ValidId(id))return;
-        Change("");host.PrepareCircle();
+        showAll&=ShowAllScopes;
+        if(EditingVisible&&!ScreenDirectory.InWatch(id,showAll,editing))host.FinishVisiblePlacement();
+        Change(key);host.PrepareCircle();
         all=profile.All=showAll;
-        scope=profile.Selected=id;assignmentNote="";
+        scope=profile.Selected=id;
         rights=Private?Active?.Rights??0:127;
-        target=confirm="";dragging=false;
-        host.UseServer(root,true);
+        dragging=false;
+        host.Config.Save();
         refreshAt=0;
     }
     async Task<GroupList> RequestGroups(object payload,string root,string secret){
@@ -137,15 +145,16 @@ public partial class Controller {
     }
     void GroupCommand(string action,string member="",int mask=0,string screen=""){
         if(groupTask!=null||!Connected||!Secure)return;
+        if(action=="transfer"&&!EditingVisible)return;
         operation=action;if(action=="transfer")groupNote=assignmentNote="";
         if(action=="list"){groupTask=RefreshGroups(root,profile.Secret,managed,new HashSet<string>(profile.Codes.Keys));return;}
         submittedCode=action=="join"?invite.Trim().ToUpperInvariant():"";
         if(action=="join"&&submittedCode.Length==0){groupNote="请输入小组码";return;}
         // The 0.3.9 endpoint requires both fields. Never send local display notes.
-        var payload=new{action,id=action=="transfer"?scope:managed,member,rights=mask,screen,target,location=key,
+        var payload=new{action,id=action=="transfer"?editing:managed,member,rights=mask,screen,target,location=key,
             code=submittedCode,name="小组",nickname=profile.Number()};
         if(action=="transfer"){
-            transferSource=scope;transferLocation=key;
+            transferSource=editing;transferLocation=key;transferScreen=screen;
             groupTask=TransferAsync(payload,root,profile.Secret,target,XivMediaPlayer.Plugin.CopyTvPlacementForSync(host.CurrentTvPlacement));
         }else groupTask=RequestGroups(payload,root,profile.Secret);
     }
@@ -171,19 +180,19 @@ public partial class Controller {
                 memberId=result.Uid;groups=result.Groups;CacheCodes(result);
                 if(operation=="list"){
                     myNumber=result.Number is {Length:8}?result.Number:memberId[..8];
-                    visibleScopes=result.Visible??Array.Empty<string>();
-                    if(all)refreshAt=Now+3000;
+                    var nextVisible=result.Visible??Array.Empty<string>();
+                    if(!visibleScopes.SequenceEqual(nextVisible))directoryAt=0;
+                    visibleScopes=nextVisible;
+                    if(all||host.EditingPlacement)refreshAt=Now+3000;
                     if(groupNote.StartsWith("无法读取"))groupNote="";
-                    if(result.Version<4)groupNote="服务器需更新至 0.4.0 才支持全部屏幕与完整名单";
+                    if(result.Version<4)groupNote="服务器需更新至 0.4.0 才支持跨组屏幕列表与完整名单";
                 }else{
                     refreshAt=0;
                     if(operation=="transfer"){
-                        if(scope==transferSource && host.LocationKey==transferLocation && key==transferLocation
+                        if(editing==transferSource && host.LocationKey==transferLocation && key==transferLocation
                            && result.Selected==target && (target==""||groups.Any(g=>g.Id==target))){
-                            SwitchScope(result.Selected,all);
+                            SetEditor(result.Selected,result.Moved,transferScreen);
                             if(result.Moved!=null){
-                                host.UpsertRoomTv(result.Moved);
-                                host.SelectTvForEditing(result.Moved);
                                 assignmentNote="屏幕归属已更新，播放列表保留在原处";
                             }else assignmentNote="归属已更新，请在目标范围确认屏幕。";
                         }
@@ -194,9 +203,9 @@ public partial class Controller {
                 }
                 if(Managed==null)managed=groups.FirstOrDefault()?.Id??"";
                 if(profile.Managed!=managed){profile.Managed=managed;host.Config.Save();refreshAt=0;}
+                if(EditingPrivate&&EditingGroup==null)SetEditor("");
                 if(Private&&Active==null){
-                    if(all)SwitchScope("",true);
-                    else if(key!=""){Change("");host.PrepareCircle();host.UseServer(root,true);}
+                    SwitchScope("",all);
                     rights=Private?0:127;groupNote="小组已解散或你已被移除";
                 }else if(Private)rights=Active.Rights;
             }catch(HttpRequestException e){
@@ -209,7 +218,7 @@ public partial class Controller {
             }catch{groupNote="无法读取小组信息，请确认服务器支持小组功能";}
         }
         if(operation=="transfer"&&refreshAt>Now&&groupNote!="")assignmentNote=groupNote;
-        if(groupTask==null&&Now>=refreshAt&&(open||all||Private||groupOpen||host.EditingPlacement))GroupCommand("list");
+        if(groupTask==null&&Now>=refreshAt&&(open||all||Private||EditingPrivate||groupOpen||host.EditingPlacement))GroupCommand("list");
     }
     void DrawWatching(){
         if(Secure)ImGui.AlignTextToFramePadding();
@@ -217,7 +226,7 @@ public partial class Controller {
         if(!Secure){ImGui.TextUnformatted("公开");return;}
         ImGui.BeginDisabled(groupTask!=null&&operation!="list");
         if(ImGui.BeginCombo("##watch",all?"全部":Category)){
-            if(ImGui.Selectable("全部",all)&&!all)SwitchScope(Active==null?"":scope,true);
+            if(ShowAllScopes&&ImGui.Selectable("全部",all)&&!all)SwitchScope(Active==null?"":scope,true);
             if(ImGui.Selectable("公开",!Private&&!all)&&(Private||all))SwitchScope("");
             foreach(var g in groups)
                 if(ImGui.Selectable(Label(g)+"##watch"+g.Id,!all&&scope==g.Id)&&(scope!=g.Id||all))SwitchScope(g.Id);
@@ -230,13 +239,13 @@ public partial class Controller {
     internal void ScreenCategory(){
         if(!Connected||!Secure)return;
         var tv=host.CurrentTvPlacement;
-        bool editable=tv!=null&&tv.LocationKey==key&&key==host.LocationKey&&!host.PlacementBusy&&!host.Drafts.Contains(tv.Id)&&(!Private||Active?.Owner==true);
+        bool editable=EditingVisible&&tv!=null&&tv.LocationKey==key&&key==host.LocationKey&&!host.PlacementBusy&&!host.Drafts.Contains(tv.Id)&&(!EditingPrivate||EditingGroup?.Owner==true);
         ImGui.TextUnformatted("屏幕归属");ImGui.SameLine();
         ImGui.BeginDisabled(!editable||groupTask!=null);
-        if(ImGui.BeginCombo("##assignment",tv==null?"未选择屏幕":Category)){
-            if(ImGui.Selectable("公开",!Private)&&Private){target="";GroupCommand("transfer",screen:tv.Id);}
+        if(ImGui.BeginCombo("##assignment",tv==null?"未选择屏幕":EditingLabel)){
+            if(ImGui.Selectable("公开",!EditingPrivate)&&EditingPrivate){target="";GroupCommand("transfer",screen:tv.Id);}
             foreach(var g in groups.Where(x=>x.Owner))
-                if(ImGui.Selectable(Label(g)+"##assign"+g.Id,g.Id==scope)&&g.Id!=scope){target=g.Id;GroupCommand("transfer",screen:tv.Id);}
+                if(ImGui.Selectable(Label(g)+"##assign"+g.Id,g.Id==editing)&&g.Id!=editing){target=g.Id;GroupCommand("transfer",screen:tv.Id);}
             ImGui.EndCombo();
         }
         ImGui.EndDisabled();

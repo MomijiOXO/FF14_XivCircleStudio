@@ -467,7 +467,7 @@ namespace XivMediaPlayer
                 ClearRoomPlacementState();
                 _isQueueMenuOpen=_isHistoryMenuOpen=false;
                 ServerClient.Dispose();
-                ServerClient=new Networking.ServerClient(value,_pluginLog,Circle?.ScopePath??"",Circle?.Secret??"");
+                ServerClient=new Networking.ServerClient(value,_pluginLog,Circle?.EditPath??"",Circle?.EditSecret??"");
             }
             _lastServerSyncFetch=DateTime.MinValue;
             if (_config.SaveImmediate(out _) != ConfigSaveResult.Saved) MarkConfigDirty();
@@ -733,6 +733,7 @@ namespace XivMediaPlayer
               _worldRenderer,
               onSave: () =>
               {
+                  if (Shared && !Circle.EditingVisible) return;
                   ApplyWorkingTransformToCurrentSelection();
                   SyncPlacementManipulatorFromWorkingTransform();
                   SaveScreenForCurrentLocation();
@@ -762,7 +763,7 @@ namespace XivMediaPlayer
 
             // Register draw + config UI
             Circle = new XivCircle.Controller(pluginInterface,commandManager,clientState,objectTable,gameGui,textureProvider,this);
-            if(Circle.Private) UseServer(_config.ServerUrl,true);
+            if(Circle.EditingPrivate) UseServer(_config.ServerUrl,true);
             _pluginInterface.UiBuilder.Draw += OnDraw;
             _pluginInterface.UiBuilder.OpenConfigUi += OnOpenConfig;
             _pluginInterface.UiBuilder.DisableUserUiHide = true;
@@ -1290,7 +1291,7 @@ namespace XivMediaPlayer
                 case "play":
                     if (splitArgs.Length > 1)
                     {
-                        string url = splitArgs[1];
+                        string url = XivCircle.BiliLink.Complete(splitArgs[1]);
                         if (_playerObject == null)
                         {
                             PrintErrorChat("[同看] Not initialized yet. Are you logged in?");
@@ -1927,6 +1928,7 @@ namespace XivMediaPlayer
 
         private void PlayRouted(string url, IMediaGameObject audioGameObject, int startTimeMs = 0, bool isAutoSync = false)
         {
+            url=XivCircle.BiliLink.Complete(url);
             if (MediaPlayerCore.MediaObject.IsDisabledSource(url)) return;
             if(Shared){if(!isAutoSync)Circle.Submit(url);return;}
             if (startTimeMs == 0 && (url.Contains("youtube.com") || url.Contains("youtu.be")))
@@ -2863,8 +2865,17 @@ namespace XivMediaPlayer
             SchedulePlacementServerSync();
         }
 
+        internal void FinishVisiblePlacement()
+        {
+            if (_placementManipulator.IsDragging) _placementManipulator.EndDrag();
+            if (_pendingPlacementSyncLocationKey != null && _pendingPlacementSyncLocationKey == GetLocationKey())
+                FlushPlacementServerSync();
+            _pendingPlacementSyncLocationKey = null;
+        }
+
         internal void SchedulePlacementServerSync()
         {
+            if (Shared && !Circle.EditingVisible) return;
             string key = GetLocationKey();
             if (!IsMediaSyncLocation(key)) return;
             if (!IsBannerEditActive() && !HasRoomTvsForCurrentLocation())
@@ -2878,6 +2889,7 @@ namespace XivMediaPlayer
 
         internal void FlushPlacementServerSync()
         {
+            if (Shared && !Circle.EditingVisible) return;
             string key = GetLocationKey();
             if (!IsMediaSyncLocation(key)) return;
 
@@ -2935,6 +2947,7 @@ namespace XivMediaPlayer
 
         internal void ApplyWorkingTransformToCurrentSelection()
         {
+            if (Shared && !Circle.EditingVisible) return;
             if (_worldRenderer?.Transform == null) return;
 
             _screenSettingsWindow?.FlushUiToTransform();
@@ -3216,7 +3229,7 @@ namespace XivMediaPlayer
 
         internal async Task SyncAllRoomTvsAsync(string locationKey)
         {
-            if (Shared && Circle.Transferring) return;
+            if (Shared && (Circle.Transferring || !Circle.EditingVisible)) return;
             if (string.IsNullOrEmpty(locationKey)) return;
 
             ApplyWorkingTransformToCurrentSelection();
@@ -3239,6 +3252,7 @@ namespace XivMediaPlayer
                 tv.BypassLock = bypassLock;
                 try
                 {
+                    if (scopedClient!=ServerClient || (Shared && !Circle.EditingVisible)) return;
                     var result = await scopedClient.RegisterTvAsync(locationKey, tv, create: false);
                     if(scopedClient!=ServerClient)return;
                     if (result != null)
@@ -3358,6 +3372,7 @@ namespace XivMediaPlayer
 
         private bool IsLiveEditingTv(TvPlacement tv)
         {
+            if (Shared && !_roomTvPlacements.Contains(tv)) return false;
             if (IsBannerEditActive()) return false;
 
             return CurrentTvPlacement != null
@@ -3372,6 +3387,7 @@ namespace XivMediaPlayer
 
         private WorldScreenTransform ResolveTvRenderTransform(TvPlacement tv)
         {
+            if (Shared && !_roomTvPlacements.Contains(tv)) return TvPlacementToTransform(tv);
             var placement = _roomTvPlacements.FirstOrDefault(t => t != null && t.Id == tv.Id) ?? tv;
 
             if (IsLiveEditingTv(placement))
@@ -3611,7 +3627,7 @@ namespace XivMediaPlayer
             _placementPickables.Clear();
             foreach (var tv in tvs)
             {
-                if(Shared&&Circle.ViewFor(tv)!=null)continue;
+                if(Shared&&!_roomTvPlacements.Contains(tv))continue;
                 var transform = TvPlacementToTransform(tv);
                 if (IsLiveEditingTv(tv))
                 {
@@ -3708,7 +3724,7 @@ namespace XivMediaPlayer
 
         private async Task CommitManipulatorPlacementAsync()
         {
-            if (Shared && Circle.Transferring) return;
+            if (Shared && (Circle.Transferring || !Circle.EditingVisible)) return;
             if (!_placementManipulator.HasSelection) return;
 
             var transform = _placementManipulator.WorkingTransform.Clone();
@@ -3922,7 +3938,7 @@ namespace XivMediaPlayer
                 if (_disposed || (Shared && Circle.Transferring) || _placementManipulator.IsDragging || generation != Interlocked.Read(ref _placementGeneration)
                     || primaryKey != GetLocationKey()) return;
                 _nearbyTvs = nearbyCopy;
-                bool preferLocalPlacements = ShouldPreferLocalPlacementEdits() && (!Shared||Circle.Allowed(8|16|64));
+                bool preferLocalPlacements = ShouldPreferLocalPlacementEdits() && (!Shared||Circle.CanEdit(8|16|64));
                 // Preserve edits only for IDs still present in a successful server snapshot.
                 var reconciled = roomTvsSnapshot.Select(remote => preferLocalPlacements
                     ? _roomTvPlacements.FirstOrDefault(local => local.LocationKey == remote.LocationKey && local.Id == remote.Id) ?? remote
@@ -4952,12 +4968,13 @@ namespace XivMediaPlayer
             _videoWindow.Draw();
 
             DisableOrphanWorldScreen();
-            var roomTvsToRender = GetRoomTvsForPrimaryLocation();
+            var editorScreens = GetRoomTvsForPrimaryLocation();
+            var roomTvsToRender = Shared?Circle.WatchingScreens(editorScreens):editorScreens;
             var screenSound=_config.Circle.Sound;
             string audioContext=screenSound.Unified||roomTvsToRender.Count==0?"":string.Concat(
                 _config.ServerUrl,"|",Shared?Circle.ScopePath:"local","|",roomTvsToRender[0].LocationKey);
             MixScreens(roomTvsToRender,audioContext);
-            if(Shared)Circle.AppendViews(roomTvsToRender);
+            if(Shared)Circle.AppendViews(roomTvsToRender,editorScreens);
             var roomBannersToRender = new List<Networking.Models.BannerPlacement>();
             if (_placementManipulator.IsDragging && (!IsScreenPlacementEditingActive()
                 || GetForegroundWindow() != _mainWindowHandle || (GetAsyncKeyState(0x01) & 0x8000) == 0))
@@ -4974,8 +4991,8 @@ namespace XivMediaPlayer
                 var blankSrv=videoSrv;
                 if (Shared && Circle.Texture != IntPtr.Zero) {
                     videoSrv=Circle.Texture;
-                    videoWidth=videoTrueWidth=XivCircle.Video.W;
-                    videoHeight=videoTrueHeight=XivCircle.Video.H;
+                    videoWidth=videoTrueWidth=Circle.FrameWidth;
+                    videoHeight=videoTrueHeight=Circle.FrameHeight;
                 }
                 if (videoSrv != IntPtr.Zero || roomBannersToRender.Count > 0)
                 {
@@ -5070,7 +5087,7 @@ namespace XivMediaPlayer
                     if(Shared && Circle.Texture!=IntPtr.Zero) showScreensaver=0;
                     float timeSeconds = (float)(((DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + _serverTimeOffsetMs) / 1000.0) % 864000.0);
 
-                    bool screenPlacementEditing = IsScreenPlacementEditingActive();
+                    bool screenPlacementEditing = IsScreenPlacementEditingActive() && (!Shared||Circle.EditingVisible);
 
                     var mousePos = ImGui.GetIO().MousePos;
                     System.Numerics.Vector2 uv = new System.Numerics.Vector2(-1, -1);
@@ -5129,8 +5146,8 @@ namespace XivMediaPlayer
                         && cameraPos.HasValue && cameraForward.HasValue;
                     if (placementEditActive)
                     {
-                        _placementManipulator.AllowMove=!Shared||Circle.Allowed(XivCircle.Controller.MoveScreen);
-                        _placementManipulator.AllowScale=!Shared||Circle.Allowed(XivCircle.Controller.Resize);
+                        _placementManipulator.AllowMove=!Shared||Circle.CanEdit(XivCircle.Controller.MoveScreen);
+                        _placementManipulator.AllowScale=!Shared||Circle.CanEdit(XivCircle.Controller.Resize);
                         SyncPlacementManipulatorFromWorkingTransform();
                         BuildPlacementPickables(roomTvsToRender, roomBannersToRender);
 
@@ -5270,6 +5287,7 @@ namespace XivMediaPlayer
                                         {
                                             EnqueueFrameworkAction(() =>
                                             {
+                                                clip=XivCircle.BiliLink.Complete(clip);
                                                 if(MediaPlayerCore.MediaObject.IsDisabledSource(clip))return;
                                                 if(Shared){Circle.Submit(clip);return;}
                                                 _mediaQueue.Enqueue(clip);
@@ -5538,7 +5556,7 @@ namespace XivMediaPlayer
                             _worldRenderer.BeginMultiTvCompositeFrame();
                         }
 
-                        if (_screenSettingsWindow?.IsOpen == true
+                        if (_screenSettingsWindow?.IsOpen == true && (!Shared || Circle.EditingVisible)
                             && CurrentTvPlacement != null
                             && !IsBannerEditActive()
                             && _placementManipulator.SelectedType == Compositing.PlacementManipulator.TargetType.Tv)
@@ -5596,7 +5614,7 @@ namespace XivMediaPlayer
                                     var texture=view==null?videoSrv:view.Texture==IntPtr.Zero?blankSrv:view.Texture;
                                     if(view!=null)tvShowScreensaver=view.Texture==IntPtr.Zero?1f:0f;
                                     float channelProgress=view==null?progress:view.Length<=0?0:Math.Clamp((float)view.Position/view.Length,0,1);
-                                    _worldRenderer.Render(texture, view==null?videoWidth:960, view==null?videoHeight:540, view==null?videoTrueWidth:960, view==null?videoTrueHeight:540, _depthCapture,
+                                    _worldRenderer.Render(texture, view?.FrameWidth??videoWidth, view?.FrameHeight??videoHeight, view?.FrameWidth??videoTrueWidth, view?.FrameHeight??videoTrueHeight, _depthCapture,
                                         _prevCameraPos ?? cameraPos, _prevCameraForward ?? cameraForward, _prevCameraRight ?? cameraRight, _prevCameraUp ?? cameraUp,
                                         fovY, aspectRatio, _uiCapture, nearPlane, farPlane, screenHover, channelProgress, view==null?bufferProgress:view.Length>0?1f:0f, view==null?playbackState:view.Playing?1f:view.Texture!=IntPtr.Zero?2f:0f, lockState, tvVolume, screenOverlay, _config.LoopEnabled, _config.ShuffleEnabled, timeSeconds, tvShowScreensaver, useDifferenceFallback: useDifferenceFallback,
                                         viewProjMatrix: _prevViewProjMatrix ?? viewProjMatrix, viewportPos: mainViewport.Pos, viewportSize: mainViewport.Size, uiBlendThreshold: _config.UIBlendThreshold,
@@ -6040,6 +6058,11 @@ namespace XivMediaPlayer
 
         private unsafe void HandleScreenCommand(string[] args)
         {
+            if (Shared && !Circle.EditingVisible)
+            {
+                PrintErrorChat("[同看] 当前屏幕不在观看范围内，只能查看参数。");
+                return;
+            }
             if (args.Length < 2)
             {
                 PrintChat(GetScreenCommandHelpText());

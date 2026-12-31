@@ -118,9 +118,15 @@ namespace XivMediaPlayer.Windows {
       }
     }
 
-    private static void DrawSurface(ImDrawListPtr draw, IntPtr handle, Vector2 pos, Vector2 size, Vector2 uv){
+    private static void DrawSurface(ImDrawListPtr draw, IntPtr handle, Vector2 pos, Vector2 size, Vector2 uv,float sourceAspect){
       if(handle!=IntPtr.Zero){
         var texture=System.Runtime.CompilerServices.Unsafe.As<IntPtr,ImTextureID>(ref handle);
+        var fit=XivCircle.VideoFit.Scale(size.X/size.Y,sourceAspect);
+        if(fit!=Vector2.One){
+          draw.AddRectFilled(pos,pos+size,0xff000000);
+          pos+=size*(Vector2.One-fit)*0.5f;
+          size*=fit;
+        }
         draw.AddImage(texture,pos,pos+size,Vector2.Zero,uv);
         return;
       }
@@ -142,20 +148,21 @@ namespace XivMediaPlayer.Windows {
       int w,h,tw,th;
       if(_plugin.Shared){
         handle=_plugin.Circle?.Texture??IntPtr.Zero;
-        w=tw=XivCircle.Video.W;h=th=XivCircle.Video.H;
+        w=tw=_plugin.Circle.FrameWidth;h=th=_plugin.Circle.FrameHeight;
       }else GetCurrentVideoTexture(out handle,out w,out h,out tw,out th,allowBlackFrame:false);
       if(handle==IntPtr.Zero||w<=0||h<=0){
         handle=IntPtr.Zero;w=tw=16;h=th=9;
       }
       if(tw<=0||tw>w)tw=w;
       if(th<=0||th>h)th=h;
-      float aspect=(float)tw/th;
+      float sourceAspect=(float)tw/th;
+      float aspect=_plugin.Shared||sourceAspect<1?16f/9:sourceAspect;
       var box=FloatLayout.Fit(view.Size,c.FloatX,c.FloatY,c.FloatWidth,aspect);
       var pos=view.Pos+box.Pos;
       var uv=new Vector2((float)tw/w,(float)th/h);
       if(c.FloatLocked){
         // No ImGui window, input item, or focus target exists in locked mode.
-        DrawSurface(ImGui.GetBackgroundDrawList(view),handle,pos,box.Size,uv);
+        DrawSurface(ImGui.GetBackgroundDrawList(view),handle,pos,box.Size,uv,sourceAspect);
         return;
       }
       ImGui.SetNextWindowPos(pos,ImGuiCond.Always);
@@ -168,7 +175,7 @@ namespace XivMediaPlayer.Windows {
       try{
         if(!visible)return;
         var draw=ImGui.GetWindowDrawList();
-        DrawSurface(draw,handle,pos,box.Size,uv);
+        DrawSurface(draw,handle,pos,box.Size,uv,sourceAspect);
         ImGui.SetCursorScreenPos(pos);
         ImGui.InvisibleButton("##drag",box.Size);
         var mouse=ImGui.GetMousePos();

@@ -613,27 +613,12 @@ namespace XivMediaPlayer.Compositing {
         float quadW = Vector3.Distance(tl, tr);
         float quadH = Vector3.Distance(tl, bl);
         float quadAspect = quadH > 0 ? quadW / quadH : 1.0f;
-        float aspectDiff = MathF.Abs(quadAspect - videoAspect) / MathF.Max(quadAspect, videoAspect);
-        
-          if (aspectDiff > 0.005f && videoAspect > quadAspect) {
-              float scale = quadAspect / videoAspect;
-              float offset = (1.0f - scale) * 0.5f;
-              uvTL.X = offset * uvRight;
-              uvBL.X = offset * uvRight;
-              uvTR.X = uvRight * (1.0f - offset);
-              uvBR.X = uvRight * (1.0f - offset);
-            } else if (aspectDiff > 0.005f && videoAspect < quadAspect) {
-              float scale = videoAspect / quadAspect;
-              float offset = (1.0f - scale) * 0.5f;
-              Vector2 origTL = sTL;
-              Vector2 origTR = sTR;
-              Vector2 origBL = sBL;
-              Vector2 origBR = sBR;
-              sTL = Vector2.Lerp(origTL, origTR, offset);
-              sBL = Vector2.Lerp(origBL, origBR, offset);
-              sTR = Vector2.Lerp(origTR, origTL, offset);
-              sBR = Vector2.Lerp(origBR, origBL, offset);
-            }
+        var fit=XivCircle.VideoFit.Scale(quadAspect,videoAspect);
+        if(fit!=Vector2.One){
+          if(!placement.IsProjectorMode)
+            drawList.AddQuadFilled(sTL,sTR,sBR,sBL,(uint)(Math.Clamp(placement.Opacity,0f,1f)*255f)<<24);
+          XivCircle.VideoFit.Inset(ref sTL,ref sTR,ref sBR,ref sBL,fit);
+        }
       }
 
       byte alpha = (byte)(Math.Clamp(placement.Opacity, 0f, 1f) * 255f);

@@ -8,6 +8,7 @@ using System.Numerics;
 using Dalamud.Plugin.Services;
 using XivMediaPlayer.Networking.Models;
 using XivMediaPlayer.Localization;
+using XivCircle;
 
 namespace XivMediaPlayer.Windows {
   /// <summary>
@@ -194,7 +195,7 @@ namespace XivMediaPlayer.Windows {
           ImGui.TextWrapped("当前仅本地显示。请先连接同看，再创建共享屏幕。");
         else {
           ImGui.TextWrapped("新屏幕尚未同步，已保留在本地。请检查连接或屏幕数量。");
-          if (ImGui.Button("重试同步")) _plugin.FlushPlacementServerSync();
+          if (!ReadOnlyScreen && ImGui.Button("重试同步")) _plugin.FlushPlacementServerSync();
         }
       } else ImGui.SameLine();
       float tutorialButtonWidth = 110f;
@@ -209,7 +210,16 @@ namespace XivMediaPlayer.Windows {
           });
       }
 
-      if (!_enabled) {
+      if (_plugin.Shared && _plugin.Circle.CanEdit(4))
+        ImGui.TextUnformatted("新建屏幕归属："+_plugin.Circle.SidebarLabel(null,true));
+      if (ReadOnlyScreen)
+        ImGui.TextWrapped("当前屏幕只读。请将「正在观看」切换到该屏幕所属的公开范围或小组后再编辑。");
+      var screens = _plugin.RoomTvPlacements.Where(t=>t.LocationKey==locKey).ToList();
+      if (screens.Count==0 && _plugin.CurrentTvPlacement is { } current && current.LocationKey==locKey)
+        screens.Add(current);
+      if (_plugin.Shared) _plugin.Circle.AppendDirectory(screens);
+      screens.RemoveAll(t=>t.LocationKey!=locKey);
+      if (!_enabled && screens.Count==0) {
         ImGui.TextColored(new Vector4(0.6f, 0.6f, 0.6f, 1f),
           Localize("Enable to place the video in the game world."));
         return;
@@ -217,7 +227,7 @@ namespace XivMediaPlayer.Windows {
 
       // Ctrl+Shift quick-snap logic (active on any tab)
       bool isSnapKeyPressed = ImGui.GetIO().KeyShift && ImGui.GetIO().KeyCtrl;
-      if (Can(8) && isSnapKeyPressed && !_wasShiftPressed) {
+      if (_enabled && Can(8) && isSnapKeyPressed && !_wasShiftPressed) {
           unsafe {
               var hm = FFXIVClientStructs.FFXIV.Client.Game.HousingManager.Instance();
               if (hm != null && hm->IndoorTerritory != null) {
@@ -239,17 +249,25 @@ namespace XivMediaPlayer.Windows {
 
       ImGui.BeginChild("ScreenSettingsHost", Vector2.Zero, false);
 
-      ImGui.BeginChild("ObjectSidebar", new Vector2(PlacementSidebarWidth, 0), true);
-      DrawPlacementSidebar(locKey);
+      var available=ImGui.GetContentRegionAvail();
+      const float divider=10f;
+      float width=ScreenSidebar.Width(_plugin.Config.ScreenSidebarWidth,available.X-divider);
+      ImGui.BeginChild("ObjectSidebar", new Vector2(width, 0), true);
+      DrawPlacementSidebar(locKey,screens.OrderBy(t=>t.LastUpdated).ToList());
       ImGui.EndChild();
 
-      ImGui.SameLine();
+      ImGui.SameLine(0,0);
+      DrawDivider(width,available,divider);
+      ImGui.SameLine(0,0);
 
       ImGui.BeginChild("ScreenSettingsMain", Vector2.Zero, false, ImGuiWindowFlags.AlwaysVerticalScrollbar);
       bool editingBanner = _plugin.IsBannerEditActive();
-      if (ImGui.BeginTabBar("ScreenPlacementTabs")) {
+      if (!_enabled) ImGui.TextWrapped("请在左侧选择要编辑的屏幕。");
+      else if (ImGui.BeginTabBar("ScreenPlacementTabs")) {
         if (ImGui.BeginTabItem(Localize("Placement"))) {
+          ImGui.BeginDisabled(ReadOnlyScreen);
           DrawPlacementEditor(locKey, hasPrivileges);
+          ImGui.EndDisabled();
           ImGui.EndTabItem();
         }
         if (ImGui.BeginTabItem(Localize("Appearance"))) {
@@ -259,7 +277,9 @@ namespace XivMediaPlayer.Windows {
           ImGui.EndTabItem();
         }
         if (ImGui.BeginTabItem(Localize("Sync"))) {
+          ImGui.BeginDisabled(ReadOnlyScreen);
           DrawSyncTab(locKey);
+          ImGui.EndDisabled();
           ImGui.EndTabItem();
         }
         ImGui.EndTabBar();
@@ -279,24 +299,36 @@ namespace XivMediaPlayer.Windows {
       }
     }
 
-    bool Can(int mask)=>!_plugin.Shared||_plugin.Circle.Allowed(mask);
-    private const float PlacementSidebarWidth = 196f;
-
-    private void DrawPlacementSidebar(string locationKey) {
-      ImGui.PushTextWrapPos(0f);
-
-      var roomTvs = _plugin.RoomTvPlacements
-        .Where(t => t.LocationKey == locationKey)
-        .OrderBy(t => t.LastUpdated)
-        .ToList();
-      if (roomTvs.Count == 0 && _plugin.CurrentTvPlacement != null) {
-        roomTvs.Add(_plugin.CurrentTvPlacement);
+    bool ReadOnlyScreen=>_plugin.Shared&&!_plugin.Circle.EditingVisible;
+    bool Can(int mask)=>!_plugin.Shared||_plugin.Circle.CanEdit(mask);
+    float dividerStartX,dividerStartWidth;
+    private void DrawDivider(float width,Vector2 available,float divider) {
+      var top=ImGui.GetCursorScreenPos()+new Vector2(divider/2,0);
+      float height=Math.Max(1,available.Y);
+      ImGui.InvisibleButton("##screenDivider",new Vector2(divider,height));
+      bool active=ImGui.IsItemActive(),hover=ImGui.IsItemHovered();
+      if(active||hover)ImGui.SetMouseCursor(ImGuiMouseCursor.ResizeEw);
+      if(ImGui.IsItemActivated()){
+        dividerStartX=ImGui.GetMousePos().X;
+        dividerStartWidth=width;
       }
+      if(active && ImGui.IsMouseDragging(ImGuiMouseButton.Left,0f)){
+        _plugin.Config.ScreenSidebarWidth=ScreenSidebar.Width(
+          dividerStartWidth+ImGui.GetMousePos().X-dividerStartX,available.X-divider);
+      }
+      if(ImGui.IsItemDeactivated() && _plugin.Config.ScreenSidebarWidth!=dividerStartWidth)
+        _plugin.Config.Save();
+      var color=active?ImGuiCol.SeparatorActive:hover?ImGuiCol.SeparatorHovered:ImGuiCol.Separator;
+      ImGui.GetWindowDrawList().AddLine(top,top+new Vector2(0,height),ImGui.GetColorU32(color),active||hover?3f:1f);
+    }
+
+    private void DrawPlacementSidebar(string locationKey,System.Collections.Generic.List<TvPlacement> roomTvs) {
+      ImGui.PushTextWrapPos(0f);
 
 
       bool editingBanner = _plugin.IsBannerEditActive();
       string currentTvId = _plugin.CurrentTvPlacement?.Id ?? string.Empty;
-      string currentBannerId = _plugin.CurrentBannerPlacement?.Id ?? string.Empty;
+      TvPlacement clickedTv=null;
 
       ImGui.TextDisabled(Localize("Objects"));
       ImGui.Separator();
@@ -309,12 +341,20 @@ namespace XivMediaPlayer.Windows {
           ImGui.TextDisabled(Localize("TV Screens"));
           for (int i = 0; i < roomTvs.Count; i++) {
             var tv = roomTvs[i];
-            string label = string.Format(Localize("Screen {0}"), i + 1);
-            bool selected = !editingBanner && tv.Id == currentTvId;
-            if (DrawSidebarEntry(label, selected)) {
-              _plugin.SelectTvForEditing(tv);
-              SyncFromTransform();
-            }
+            bool other=_plugin.Shared && _plugin.Circle.OtherScreen(tv);
+            bool hidden=_plugin.Shared&&!_plugin.Circle.ScreenVisible(tv);
+            string prefix=string.Format(Localize("Screen {0}"),i+1)+(hidden?"（只读） · ":" · ");
+            string full=prefix+(_plugin.Shared?_plugin.Circle.SidebarLabel(tv,false):"本地");
+            string label=full;
+            if(_plugin.Shared && ImGui.CalcTextSize(full).X>ImGui.GetContentRegionAvail().X)
+              label=prefix+_plugin.Circle.SidebarLabel(tv,true);
+            bool selected = !other && !editingBanner && tv.Id == currentTvId;
+            ImGui.BeginDisabled(other&&!_plugin.Circle.CanFocusScreen);
+            ImGui.PushID(_plugin.Shared?_plugin.Circle.SidebarScope(tv)+"."+tv.Id:tv.Id);
+            bool clicked=DrawSidebarEntry(label,full,selected);
+            ImGui.PopID();
+            ImGui.EndDisabled();
+            if (clicked) clickedTv=tv;
           }
 
         }
@@ -328,9 +368,14 @@ namespace XivMediaPlayer.Windows {
       }
 
       ImGui.PopTextWrapPos();
+      if(clickedTv!=null){
+        if(_plugin.Shared && _plugin.Circle.OtherScreen(clickedTv))_plugin.Circle.FocusScreen(clickedTv);
+        else _plugin.SelectTvForEditing(clickedTv);
+        SyncFromTransform();
+      }
     }
 
-    private static bool DrawSidebarEntry(string label, bool selected) {
+    private static bool DrawSidebarEntry(string label,string full, bool selected) {
       var accent = new Vector4(0.35f, 0.75f, 1f, 0.45f);
       var accentHover = new Vector4(0.45f, 0.85f, 1f, 0.65f);
       if (selected) {
@@ -340,7 +385,14 @@ namespace XivMediaPlayer.Windows {
       }
 
       float width = ImGui.GetContentRegionAvail().X;
-      bool clicked = ImGui.Selectable(label, selected, ImGuiSelectableFlags.None, new Vector2(width, 0f));
+      var pos=ImGui.GetCursorScreenPos();
+      bool clicked = ImGui.Selectable("##screen", selected, ImGuiSelectableFlags.None, new Vector2(width, ImGui.GetTextLineHeight()));
+      ImGui.GetWindowDrawList().AddText(pos,ImGui.GetColorU32(ImGuiCol.Text),label);
+      if(ImGui.IsItemHovered() && (label!=full || ImGui.CalcTextSize(full).X>width)){
+        ImGui.BeginTooltip();
+        ImGui.TextUnformatted(full);
+        ImGui.EndTooltip();
+      }
 
       if (selected) {
         ImGui.PopStyleColor(3);
@@ -930,6 +982,7 @@ namespace XivMediaPlayer.Windows {
     }
 
     public async System.Threading.Tasks.Task<bool> DeleteTvAsync(string locationKey, bool restoreOnFailure = false) {
+      if (!Can(32)) return false;
         if (_plugin.CurrentTvPlacement == null) return false;
         var currentPlacement = _plugin.CurrentTvPlacement;
         if (_plugin.Drafts.IsSaving(currentPlacement.Id)) return false;
@@ -1038,6 +1091,7 @@ namespace XivMediaPlayer.Windows {
     /// of the quad center. Returns true if drag is active.
     /// </summary>
     public bool HandleWorldDrag(Vector2 screenCenter, float screenRadius) {
+      if (!Can(8)) { _isDragging=false; return false; }
       if (!_enabled) return false;
 
       var mousePos = ImGui.GetMousePos();
@@ -1104,6 +1158,7 @@ namespace XivMediaPlayer.Windows {
     }
 
     public async void RegisterAdditionalTvAsync(string locationKey) {
+      if (!Can(4)) return;
       if (!_enabled) {
         _statusMessage = "Enable Render in World before adding another screen.";
         _statusColor = new Vector4(1, 0.3f, 0.3f, 1);
@@ -1185,6 +1240,7 @@ namespace XivMediaPlayer.Windows {
     }
 
     public async void RegisterTvAsync(string locationKey, bool quiet = false, bool bypassDebounce = false) {
+      if (ReadOnlyScreen) return;
       if (!_enabled) {
         if (!quiet) {
           _statusMessage = "World screen is not enabled!";

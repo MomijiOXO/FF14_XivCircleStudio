@@ -26,7 +26,7 @@ using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Bindings.ImGui;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using MediaPlayerCore.Compositing;
-[assembly:System.Reflection.AssemblyVersion("0.4.4.0")]
+[assembly:System.Reflection.AssemblyVersion("0.4.5.0")]
 namespace XivCircle;
 [Serializable] public class Settings:IPluginConfiguration {
  public Dictionary<string,GroupProfile> Profiles {get;set;}=new();
@@ -46,12 +46,21 @@ sealed class Video:IDisposable {
  readonly MemoryMappedFile map;
  readonly MemoryMappedViewAccessor view;
  readonly Process proc;
- public volatile bool Ready,End;
+ public volatile bool Ready,End,Live,Interrupted;
+ internal static bool BiliRoom(Uri page){
+    if(page.Host!="live.bilibili.com")return false;
+    var path=page.AbsolutePath.Trim('/');
+    if(path.StartsWith("blanc/",StringComparison.Ordinal))path=path[6..];
+    return path.Length>0 && path.All(char.IsAsciiDigit);
+ }
  public volatile string Error="",Stage="正在解析视频链接";
  public long Length,Time;
+ public int VisibleWidth,VisibleHeight;
  public int PlayState;
  int last;
  public bool Playing;
+ public bool JoinedTimeline;
+ public int FrameSequence=>view.ReadInt32(0);
  readonly object sendLock=new();
  volatile bool disposed;
  // Resolve web pages through the same manager (quality, headers, YouTube helper)
@@ -103,17 +112,21 @@ sealed class Video:IDisposable {
              {Send("fail resolve");return;}
           first=new Uri(path).AbsoluteUri;
        }else if(!WebStream(first)){Send("fail resolve");return;}
-       var audio=streams.Length>1 && WebStream(streams[1]) ? streams[1] : "";
+       Live=manager.LastLivePage==normalized||BiliRoom(page);
+       var audio=!Live && streams.Length>1 && WebStream(streams[1]) ? streams[1] : "";
        var headers=YtDlpManager.MergeStreamHeaders(null,manager.LastResolvedHttpHeaders,normalized);
        string Header(string name)=>headers.TryGetValue(name,out var value) && !string.IsNullOrEmpty(value)
            && value.Length<=4096 && !value.Any(char.IsControl)?value:"";
-       Send("streams "+JsonSerializer.Serialize(new[]{first,audio,Header("User-Agent"),Header("Referer")}));
+       var referer=Header("Referer");
+       if(referer==""&&BiliRoom(page))referer="https://live.bilibili.com/";
+       Send("streams "+JsonSerializer.Serialize(new[]{first,audio,Header("User-Agent"),referer,Live?"live":"vod"}));
     }catch(Exception){if(!disposed)Send("fail resolve");}
     finally{if(entered)resolutionGate.Release();}
  }
  static bool WebStream(string value)=>Uri.TryCreate(value,UriKind.Absolute,out var u) &&
      u.Scheme is "http" or "https" && u.UserInfo=="" && !value.Any(char.IsControl);
  public Video(string path,string dependencies,string url,int vol,YtDlpManager manager,int quality){
+    Live=url.EndsWith("#xcs-live",StringComparison.Ordinal)||(Uri.TryCreate(url,UriKind.Absolute,out var page)&&BiliRoom(page));
     var helper=Path.Combine(path,"worker","CirclePlayer.dll");
     var lib=Path.Combine(dependencies,"libvlc","win-x64");
     if(!File.Exists(Path.Combine(lib,"libvlc.dll"))||!File.Exists(helper))throw new Exception("缺少播放器，请检查依赖");
@@ -134,7 +147,9 @@ sealed class Video:IDisposable {
           return;
        }
        if(x[0]=="error"){
+          Interrupted=Live && e.Data is "error live-ended" or "error decode" or "error buffer" or "error tls" or "error timeout";
           Error=e.Data switch{
+            "error live-ended"=>"直播已结束或连接中断",
             "error missing"=>"yt-dlp 下载失败，请在播放器设置 → 来源重试",
             "error certificate"=>"证书验证失败，请检查网络",
             "error login"=>"该视频需要登录",
@@ -148,7 +163,7 @@ sealed class Video:IDisposable {
           Ready=false;return;
        }
        if(x.Length==4&&long.TryParse(x[1],out var a)&&long.TryParse(x[2],out var b)&&int.TryParse(x[3],out var st)){
-         Time=a;Length=b;PlayState=st; Ready=x[0]=="ready";
+         Time=a;Length=Live?0:b;PlayState=st; Ready=x[0]=="ready";
        }
     };
     proc.Exited+=(_,_)=>{Ready=false;if(!End&&Error=="")Error="播放器已退出";};
@@ -161,11 +176,20 @@ sealed class Video:IDisposable {
  public IDalamudTextureWrap Frame(ITextureProvider provider){
     int n=view.ReadInt32(0);
     if(n==last||(n&1)!=0)return null;
-    view.ReadArray(64,buf,0,buf.Length);
+    int w=view.ReadInt32(4),h=view.ReadInt32(8);
+    if(w<1||w>W||h<1||h>W||w*h>W*H)return null;
+    int size=view.ReadInt32(12);
+    int vw=size>>16,vh=size&65535;
+    // VLC's visible dimensions exclude codec padding. Prefer the output orientation after rotation.
+    if(vw>0 && vh>0 && Math.Abs((double)vw*h/(vh*w)-1)<0.05){
+        VisibleWidth=vw;VisibleHeight=vh;
+    }else{VisibleWidth=w;VisibleHeight=h;}
+    int bytes=w*h*4;
+    view.ReadArray(64,buf,0,bytes);
     if(n!=view.ReadInt32(0))return null;
     last=n;
-    for(int i=3;i<buf.Length;i+=4)buf[i]=255;
-    return provider.CreateFromRaw(RawImageSpecification.Bgra32(W,H),buf);
+    for(int i=3;i<bytes;i+=4)buf[i]=255;
+    return provider.CreateFromRaw(RawImageSpecification.Bgra32(w,h),buf.AsSpan(0,bytes));
  }
  public void Dispose(){
     disposed=true;
@@ -214,7 +238,8 @@ public partial class Controller:IDisposable {
  }
  internal bool Connected=>root!="";
  internal long Position=>Target();
- internal long Length=>state?.Length??0;
+ bool LivePlayback=>video?.Live==true||Url.EndsWith("#xcs-live",StringComparison.Ordinal);
+ internal long Length=>LivePlayback?0:state?.Length??0;
  internal bool Playing=>video?.Playing==true;
  internal bool Paused=>state?.Phase=="paused";
  readonly SeekFields seekFields=new();
@@ -222,6 +247,9 @@ public partial class Controller:IDisposable {
  internal bool CanSeekTime=>Allowed(Playback)&&Length>0&&state?.Phase is ("playing" or "paused")&&!Url.EndsWith("#xcs-live",StringComparison.Ordinal);
  internal string Url=>state?.Url??"";
  internal string Title=>Url.Split('?')[0];
+ // Render the entire tightly packed texture using its source display aspect.
+ internal int FrameWidth=>video?.VisibleWidth>0?video.VisibleWidth:frame?.Width??Video.W;
+ internal int FrameHeight=>video?.VisibleHeight>0?video.VisibleHeight:frame?.Height??Video.H;
  internal int Volume=>volume;
  internal IntPtr Texture {get{
     if(frame==null)return IntPtr.Zero;
@@ -232,6 +260,7 @@ public partial class Controller:IDisposable {
  internal string ScreenStatus {
     get {
        if(error!="" && (state==null||Now-received>5000))return "同步失败，请检查连接";
+       if(liveRecovery.Pending)return "直播连接中断，正在本机重连";
        if(Failure!="")return Failure+"，点刷新重试";
        if(Url!=""){
           if(video?.Ready!=true)return video?.Stage??"正在准备播放器";
@@ -243,7 +272,7 @@ public partial class Controller:IDisposable {
  }
  internal void Control(string cmd,string url="")=>Enqueue(cmd,url);
  internal void Toggle()=>Enqueue(Paused?"resume":"pause");
- internal void Seek(long t)=>Enqueue("seek","",t);
+ internal void Seek(long t){if(!LivePlayback)Enqueue("seek","",t);}
  internal void Reload()=>Load(Url);
  int oldVolume=45;
  internal void Mute(){if(volume>0){oldVolume=volume;SetVolume(0);}else SetVolume(oldVolume);}
@@ -291,7 +320,10 @@ public partial class Controller:IDisposable {
     if(value?.Screens==null||value.Queue==null||value.Url==null)throw new InvalidDataException();
     return new(value,sent,Now);
  }
- void Load(string url){
+ readonly LiveRecovery liveRecovery=new();
+ void Load(string url,bool reconnect=false){
+    if(!reconnect)liveRecovery.Reset();
+    else liveRecovery.Stalled(Now,0,false);
     Reset();
     if(string.IsNullOrEmpty(url))return;
     if(!Link(url)){loadError="链接格式错误";return;}
@@ -303,13 +335,14 @@ public partial class Controller:IDisposable {
     if(!secondary)GroupTick();
     if(Private&&Active==null)return;
     var loc=host.LocationKey??"";if(loc.StartsWith("zone_")&&!host.Config.EnableOutdoorPublicScreens)loc="";if(loc!=key){Change(loc);refreshAt=0;}
+    if(!secondary)DirectoryTick();
     if(key=="")return;
     if(all)TickViews();
     if(pending?.IsCompleted==true){
        var finished=pending;pending=null;
        try{
          var res=finished.GetAwaiter().GetResult();var s=res.State;
-         if(Private){if(!secondary&&(rights&~s.Rights)!=0)host.UseServer(root,true);rights=s.Rights;}
+         if(Private)rights=s.Rights;
          received=res.Received;sample=(res.Sent+received)/2;error="";
          if(s.Note!="")status=s.Note;
          bool changed=state?.Seq!=s.Seq||state?.Url!=s.Url;
@@ -324,7 +357,7 @@ public partial class Controller:IDisposable {
          poll=Now+(todo.Count>0?0:s.Phase=="loading"||s.Delay>0?350:850);
        }catch(HttpRequestException e) when(Private&&e.StatusCode is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.Unauthorized){
           if(secondary){Change("");denied=true;return;}
-          rights=0;refreshAt=0;groups=Array.Empty<WatchGroup>();Change("");host.PrepareCircle();host.UseServer(root,true);
+          rights=0;refreshAt=0;groups=Array.Empty<WatchGroup>();Change("");host.PrepareCircle();
           groupNote="小组权限已变化，正在重新确认";return;
        }catch(Exception e){error="同步失败 · "+e.Message;poll=Now+1800;}
     }
@@ -333,18 +366,34 @@ public partial class Controller:IDisposable {
        pending=Fetch(Secret,root+"/api/rooms/"+ScopePath+Uri.EscapeDataString(key),action,state?.Seq??0,video?.Ready==true,Math.Max(0,video?.Length??0));
     }
     if(video==null||state==null)return;
-    if(video.End&&!reported){reported=true;Enqueue("ended");return;}
+    if(video.Live){
+        if(!video.Interrupted&&liveRecovery.Stalled(Now,video.FrameSequence,video.Playing&&state.Phase=="playing")){
+            video.Interrupted=true;video.Ready=false;video.Error="直播画面长时间无响应";
+        }
+        if(video.Interrupted||video.End){
+            if(liveRecovery.Retry(Now,true))Load(Url,reconnect:true);
+            return;
+        }
+        if(video.Ready)liveRecovery.Retry(Now,false);
+    }else if(video.End&&!reported){reported=true;Enqueue("ended");return;}
     if(!video.Ready||video.End)return;
     bool run=state.Phase=="playing"&&Now>=startAt&&Now-received<8000;
     long target=Target();
+    // Only seek this decoder. A later viewer must never send a room-wide seek or retry.
+    bool joining=!video.Live&&!video.JoinedTimeline && (run || (state.Phase=="paused"&&Now-received<8000));
+    if(joining){
+        video.JoinedTimeline=true;
+        if(target>0)video.Send("seek "+target);
+        manual=false;lastSeek=Now;
+    }
     if(run!=video.Playing){
-        if(run && target>1200 && video.Length>0)video.Send("seek "+target);
+        if(!joining && run && target>1200 && video.Length>0)video.Send("seek "+target);
         video.Send(run?"play":"pause");video.Playing=run;lastSeek=Now;
     }
     if(video.Length>0 && (manual || (cfg.CorrectDrift&&(video.PlayState==3||state.Phase=="paused")&&Now-lastSeek>10000&&Math.Abs(target-video.Time)>3500&&Now-received<4000))){
        video.Send("seek "+target);lastSeek=Now;manual=false;
     }
-    if(!run&&Url.EndsWith("#xcs-live",StringComparison.Ordinal))return;
+    if(!run&&video.Live)return;
     if(Now>=frameAt){frameAt=Now+33;var next=video.Frame(textures);if(next!=null){frame?.Dispose();frame=next;}}
  }
  void Render(Screen tv){
@@ -352,7 +401,14 @@ public partial class Controller:IDisposable {
     var (a,b,c,d)=tr.Corners;
     if(!gui.WorldToScreen(a,out var A)||!gui.WorldToScreen(b,out var B)||!gui.WorldToScreen(c,out var C)||!gui.WorldToScreen(d,out var D))return;
     var draw=ImGui.GetBackgroundDrawList();
-    if(frame!=null)draw.AddImageQuad(frame.Handle,A,B,C,D,new(0,0),new(1,0),new(1,1),new(0,1),0xffffffff);
+    if(frame!=null){
+        var fit=VideoFit.Scale(tv.ScaleX/tv.ScaleY,(float)FrameWidth/FrameHeight);
+        if(fit!=Vector2.One){
+            draw.AddQuadFilled(A,B,C,D,0xff000000);
+            VideoFit.Inset(ref A,ref B,ref C,ref D,fit);
+        }
+        draw.AddImageQuad(frame.Handle,A,B,C,D,new(0,0),new(1,0),new(1,1),new(0,1),0xffffffff);
+    }
     else draw.AddQuadFilled(A,B,C,D,0xff241c18);
  }
  void Draw(){
@@ -439,16 +495,16 @@ public partial class Controller:IDisposable {
     if(state==null||all)return;
     var s=state;
     string label=s.Phase switch{"loading"=>"等待就绪 · "+s.Wait+" 秒","paused"=>"已暂停","playing"=>startAt>Now?$"{(startAt-Now)/1000.0:F1} 秒后开播":"播放中",_=>"等待点播"};
-    ImGui.TextUnformatted($"{label}    就绪 {s.Ready}/{s.Members}    进度 {Target()/1000} / {s.Length/1000} 秒");
-    if(s.Url!="")ImGui.TextUnformatted(s.Url.EndsWith("#xcs-live",StringComparison.Ordinal)?"当前 · 直播（各端缓冲可能不同）":"当前 · "+s.Url.Split('?')[0]);
+    ImGui.TextUnformatted($"{label}    就绪 {s.Ready}/{s.Members}"+(LivePlayback?"":$"    进度 {Target()/1000} / {s.Length/1000} 秒"));
+    if(s.Url!="")ImGui.TextUnformatted(LivePlayback?"当前 · 直播（各端缓冲可能不同）":"当前 · "+s.Url.Split('?')[0]);
     if(status!="")ImGui.TextUnformatted(status);
     if(ScreenStatus!="")ImGui.TextUnformatted(ScreenStatus);
     ImGui.BeginDisabled(!Allowed(Playback));
     if(ImGui.Button(s.Phase=="paused"?"继续":"暂停"))Enqueue(s.Phase=="paused"?"resume":"pause");
     ImGui.SameLine();if(ImGui.Button("下一条"))Enqueue("next");
-    ImGui.EndDisabled();ImGui.SameLine();if(ImGui.Button("本机重同步")){if(video?.Ready!=true||video.End||Url.EndsWith("#xcs-live",StringComparison.Ordinal))Load(s.Url);else manual=true;}
+    ImGui.EndDisabled();ImGui.SameLine();if(ImGui.Button("本机重同步")){if(video?.Ready!=true||video.End||LivePlayback)Load(s.Url);else manual=true;}
     ImGui.BeginDisabled(!Allowed(Playback));ImGui.SameLine();if(ImGui.Button("全员重新准备"))Enqueue("retry");
-    if(s.Length>0){
+    if(Length>0){
         int seek=dragging?seekValue:(int)(Target()/1000);
         float gap=ImGui.GetStyle().ItemSpacing.X;
         float reserve=SeekFields.Width+gap;
@@ -532,7 +588,7 @@ public partial class Controller:IDisposable {
  int seekValue;
  internal void Submit(string input){
     if(!Allowed(AddLink)){host.PrintErrorChat("[同看] 房主未授予添加链接权限");return;}
-    input=input.Trim();
+    input=BiliLink.Complete(input);
     if(!Link(input)){status="请使用网页视频或直链";host.PrintErrorChat("[同看] "+status);return;}
     if(key==""||todo.Count>=32){status="暂时无法提交，请稍后重试";host.PrintErrorChat("[同看] "+status);return;}
     if(input==Url && Failure!=""){Reload();status="正在本机重试";return;}
