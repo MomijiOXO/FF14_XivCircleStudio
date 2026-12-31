@@ -114,15 +114,20 @@ def session(key,msg,t):
         if t-SESSIONS[k]["seen"]>600: del SESSIONS[k]
     if len(SESSIONS)>=256 and key not in SESSIONS: return 429,None
     s=SESSIONS.setdefault(key,dict(seen=t,peers={},queue=[],phase="idle",seq=0,url="",pos=0,start=t,length=0,events={}))
+    s.setdefault("auto",False)
+    s.setdefault("candidate","")
+    s.setdefault("blocked",False)
+    s.setdefault("generation",0)
     p=s["peers"]
     for k in list(p):
         if t-p[k][0]>8: del p[k]
     if len(p)>=48 and peer not in p: return 429,None
     s["seen"]=t
     def select(url):
+        s.update(candidate="",blocked=bool(s["queue"]),generation=s["generation"]+1)
         s.update(seq=s["seq"]+1,url=url,phase="loading" if url else "idle",pos=0,start=t,length=0)
     def next_item():
-        select(s["queue"].pop(0) if s["queue"] else "")
+        select(s["queue"].pop(0) if s["queue"] else s["candidate"])
     def position():
         return s["pos"]+(max(0,int((t-s["start"])*1000)) if s["phase"]=="playing" else 0)
     same=msg.get("seq")==s["seq"]
@@ -143,7 +148,20 @@ def session(key,msg,t):
             if not s["url"]: select(url)
             elif url==s["url"] or url in s["queue"]: note="已在列表中"
             elif len(s["queue"])>=100: note="列表已满"
-            else: s["queue"].append(url)
+            else:
+                s["queue"].append(url)
+                s.update(candidate="",blocked=True,generation=s["generation"]+1)
+        elif same and cmd in ("autoOn","autoOff"):
+            s.update(auto=cmd=="autoOn",candidate="",blocked=bool(s["queue"]),generation=s["generation"]+1)
+        elif same and cmd=="autoNext":
+            url=msg.get("url")
+            if (s["auto"] and not s["blocked"] and not s["queue"] and not s["candidate"]
+                and s["phase"]=="playing" and s["length"] and position()*5>=4*s["length"]
+                and msg.get("pos")==s["generation"] and isinstance(url,str) and len(url)<128
+                and re.fullmatch(r"https://www\.bilibili\.com/video/BV[a-zA-Z0-9]{10}/(?:\?p=[1-9][0-9]{0,4})?",url)
+                and re.match(r"https?://(?:(?:www|m)\.)?bilibili\.com/video/(?:BV[a-zA-Z0-9]{10}|av[0-9]+)(?:[/?#]|$)",s["url"],re.I)
+                and url!=s["url"]):
+                s["candidate"]=url
         elif cmd=="clear": s["queue"].clear()
         elif cmd=="leave": p.pop(peer,None)
         elif cmd=="playNow":
@@ -163,15 +181,19 @@ def session(key,msg,t):
                 s.update(pos=max(0,min(msg["pos"],s["length"]-1)),start=t)
             elif cmd=="ended" and s["phase"]=="playing" and ready and position()>1000 and (not s["length"] or position()+2000>=s["length"]): next_item()
             elif cmd=="remove" and msg.get("url") in s["queue"]: s["queue"].remove(msg["url"])
-            elif cmd=="retry" and s["url"]: select(s["url"])
+            elif cmd=="retry" and s["url"]:
+                blocked=s["blocked"]
+                select(s["url"])
+                s["blocked"]=blocked
     if s["phase"]=="playing" and s["length"] and position()>=s["length"]: next_item()
     count=sum(x[1]==s["seq"] for x in p.values())
     if s["phase"]=="loading" and count and (count==len(p) or t-s["start"]>=30):
-        s.update(start=t+3,phase="playing")
+        s.update(start=t+(1 if len(p)>1 else 0),phase="playing")
     return 200,dict(seq=s["seq"],phase=s["phase"],url=s["url"],queue=s["queue"][:],members=len(p),ready=count,
         delay=max(0,round((s["start"]-t)*1000)) if s["phase"]=="playing" else 0,
         wait=max(0,round(30-(t-s["start"]))) if s["phase"]=="loading" else 0,
-        pos=position(),length=s["length"],note=note,canPlayNow=True,screens=list(ROOMS.get(key,{}).get("tvs",{}).values()))
+        pos=position(),length=s["length"],note=note,canPlayNow=True,
+        canAuto=True,auto=s["auto"],autoNext=s["candidate"],autoBlocked=s["blocked"],autoGeneration=s["generation"],screens=list(ROOMS.get(key,{}).get("tvs",{}).values()))
 
 
 GROUPS=None

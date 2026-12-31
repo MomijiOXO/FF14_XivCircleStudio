@@ -43,7 +43,9 @@ with tempfile.TemporaryDirectory() as folder:
     call(b,path+'/circle',second)
     switch=dict(cmd='playNow',seq=1,event='4',url=second['url'])
     call(b,path+'/circle',switch,403)
+    call(b,path+'/circle',dict(cmd='autoOn',seq=1,event='auto'),403)
     grant(PLAY)
+    call(b,path+'/circle',dict(cmd='autoNext',seq=1,event='auto'),403)
     assert call(b,path+'/circle',switch)['url']==second['url']
     assert call(a,path+'/circle',{})['queue']==[]
     grant(ADD|SIZE)

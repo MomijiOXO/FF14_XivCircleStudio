@@ -1,9 +1,7 @@
 // XivCircle isolated video worker, AGPL-3.0. Single media lifetime per process.
 using System;
 using System.IO;
-using System.Net.Http;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using System.IO.MemoryMappedFiles;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -68,51 +66,10 @@ unsafe class Player {
    Interlocked.Increment(ref *(int*)shared);
    Interlocked.Increment(ref frames);
  }
- // Public Bilibili videos only. Keep the temporary CDN address inside this worker.
- static string PublicBiliStream(Uri uri,int height){
-    if(uri.Host is not ("www.bilibili.com" or "bilibili.com" or "m.bilibili.com"))return null;
-    var id=Regex.Match(uri.AbsolutePath,@"^/video/(BV[a-zA-Z0-9]{10}|av[0-9]{1,20})(?:/|$)");
-    if(!id.Success)return null;
-    Console.WriteLine("stage bili");
-    using var http=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false}){
-        Timeout=TimeSpan.FromSeconds(7),MaxResponseContentBufferSize=4*1024*1024};
-    http.DefaultRequestHeaders.Referrer=new Uri("https://www.bilibili.com/");
-    http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
-    JsonElement Data(string query){
-        var bytes=http.GetByteArrayAsync("https://api.bilibili.com/x/"+query).GetAwaiter().GetResult();
-        using var json=JsonDocument.Parse(bytes);
-        var root=json.RootElement;
-        if(root.GetProperty("code").GetInt32()!=0)throw new InvalidDataException();
-        return root.GetProperty("data").Clone();
-    }
-    var video=id.Groups[1].Value;
-    var query=video.StartsWith("BV")?"bvid="+video:"aid="+video[2..];
-    var info=Data("web-interface/view?"+query);
-    var match=Regex.Match(uri.Query,@"[?&]p=(\d+)(?:&|$)");
-    int page=match.Success?int.Parse(match.Groups[1].Value):1;
-    var pages=info.GetProperty("pages");
-    if(page<1||page>pages.GetArrayLength())throw new InvalidDataException();
-    long cid=pages[page-1].GetProperty("cid").GetInt64();
-    var quality=height switch{360=>16,480=>32,_=>64};
-    var data=Data("player/playurl?"+query+"&cid="+cid+"&qn="+quality+"&fnval=1&platform=html5");
-    var files=data.GetProperty("durl");
-    if(files.GetArrayLength()!=1)return null;
-    var stream=new Uri(files[0].GetProperty("url").GetString());
-    if(stream.Scheme!="https" || !stream.Host.EndsWith(".bilivideo.com",StringComparison.OrdinalIgnoreCase) ||
-       !stream.IsDefaultPort || stream.UserInfo!="")return null;
-    return stream.AbsoluteUri;
- }
- static string[] Resolve(string url,int height){
+ static string[] Resolve(string url){
     var u=new Uri(url);
     if(u.Scheme!="http" && u.Scheme!="https")throw new Exception("scheme");
     if(new[]{".mp4",".m3u8",".webm",".mkv"}.Contains(Path.GetExtension(u.AbsolutePath).ToLowerInvariant()))return new[]{url};
-    try{
-       var direct=PublicBiliStream(u,height);
-       if(direct!=null)return new[]{direct};
-    }catch(Exception e) when(e is HttpRequestException or OperationCanceledException or InvalidDataException or
-        JsonException or InvalidOperationException or System.Collections.Generic.KeyNotFoundException or FormatException or OverflowException or ArgumentException){
-       // Ordinary site changes or an unavailable API can still be handled by yt-dlp.
-    }
     Console.WriteLine("stage web");
     // Only the local parent can supply a resolved stream. Never forward it to the room.
     var wait=Stopwatch.StartNew();
@@ -149,7 +106,7 @@ unsafe class Player {
     var url=Console.ReadLine();
     Task.Run(()=>{string line;while((line=Console.ReadLine())!=null){if(line=="exit")Environment.Exit(0);input.Enqueue(line);}Environment.Exit(0);});
     bool live=url.EndsWith("#xcs-live",StringComparison.Ordinal);
-    var urls=live?new[]{url[..^9]}:Resolve(url,int.TryParse(args[2],out var height)?height:720);
+    var urls=live?new[]{url[..^9]}:Resolve(url);
     live|=resolvedLive;
     if(live&&new Uri(urls[0]).Scheme is not ("http" or "https"))throw new Exception("scheme");
     Console.WriteLine("stage buffer");
@@ -180,7 +137,16 @@ unsafe class Player {
     bool hold=false,ready=false,running=false;int vol=initialVolume;
     var time=Stopwatch.StartNew();long last=-500;
     int measuredGeneration=-1;
-    long lastFrameAt=0;
+    // A native VLC call can block the polling loop. A live worker is disposable;
+    // signal a local reconnect even when the loop itself cannot check frame progress.
+    long heartbeat=0;
+    using var watchdog=live?new Timer(_=>{
+        long stamp=Volatile.Read(ref heartbeat);
+        if(stamp==0||Environment.TickCount64-stamp<12000)return;
+        Console.WriteLine("error live-ended");
+        Environment.Exit(1);
+    },null,1000,1000):null;
+    long lastFrameAt=0,lastPosition=-1,positionAt=0;
     int lastFrame=0;
     while(true){
       int st=libvlc_media_player_get_state(p);
@@ -198,6 +164,7 @@ unsafe class Player {
         if(a[0]=="pause" && running){if(live)libvlc_audio_set_volume(p,0);else libvlc_media_player_set_pause(p,1);running=false;}
       }
       if(time.ElapsedMilliseconds-last>=200){
+        if(live&&ready)Volatile.Write(ref heartbeat,Environment.TickCount64);
         last=time.ElapsedMilliseconds;
         int count=Volatile.Read(ref frames);
         if(count!=lastFrame||!running){lastFrame=count;lastFrameAt=last;}
@@ -207,7 +174,16 @@ unsafe class Player {
            Volatile.Write(ref ((int*)shared)[3],(int)((vw<<16)|vh));
            measuredGeneration=generation;
         }
-        Console.WriteLine($"{(ready?"ready":"load")} {libvlc_media_player_get_time(p)} {(live?0:libvlc_media_player_get_length(p))} {st}");
+        long position=libvlc_media_player_get_time(p);
+        long duration=live?0:libvlc_media_player_get_length(p);
+        // VLC can repeat the same decoded frame while reporting Playing.
+        // Do not advance the shared queue on a local stall.
+        if(!running||!ready||position!=lastPosition||position<=0||(!live&&duration<=0)){
+            positionAt=last;lastPosition=position;
+        }else if(last-positionAt>=15000 && (!live||last-lastFrameAt>=5000)){
+            throw new Exception(live?"live-ended":"stalled");
+        }
+        Console.WriteLine($"{(ready?"ready":"load")} {position} {duration} {st}");
       }
       Thread.Sleep(12);
     }

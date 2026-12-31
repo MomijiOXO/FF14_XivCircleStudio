@@ -17,7 +17,7 @@ FIELDS = {
             'screensaverColorB','screensaverStyle','idleBrandingUrl','visualEffectMode',
             'effectIntensity','effectSpeed')
 }
-ACTIONS = {'add':ADD, **dict.fromkeys(('pause','resume','next','playNow','stop','seek','remove','retry','clear'),PLAY)}
+ACTIONS = {'add':ADD, **dict.fromkeys(('pause','resume','next','playNow','stop','seek','remove','retry','clear','autoOn','autoOff','autoNext'),PLAY)}
 SCHEMA = """
 PRAGMA foreign_keys=ON;
 CREATE TABLE IF NOT EXISTS clubs(id TEXT PRIMARY KEY, name TEXT, owner TEXT, code TEXT UNIQUE);
@@ -187,6 +187,7 @@ class Groups:
                 cmd=msg.get('cmd') or ''
                 if not isinstance(cmd,str):return 400,None
                 if cmd not in ('','leave','ended') and not rights&ACTIONS.get(cmd,0): return 403,None
+                if cmd in ('autoOn','autoNext') and not rights&ADD:return 403,None
                 # Playback peers cannot impersonate members by submitting their ID.
                 msg=dict(msg,peer=u[:32])
                 if not rights&PLAY:
