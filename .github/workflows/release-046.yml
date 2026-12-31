@@ -1,0 +1,37 @@
+name: Release Studio 0.4.6
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-046.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'MomijiOXO/FF14_XivCircleStudio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and import 0.4.6
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha256sum -c <<'CHECK'
+          041bbf0f369da09d4601d22f4f49b4f157cfa41a785d8f2a6faaf02a07349b38  XivCircleStudio-0.4.6-source.zip
+          2ca1a7c3de6974d06655c1291b3509720276085a44ef13f7d5f5281b992de58e  XivCircleStudio-0.4.6.zip
+          CHECK
+          unzip -oq XivCircleStudio-0.4.6-source.zip
+          unzip -p XivCircleStudio-0.4.6.zip XivCircleStudio.json | jq -e --slurpfile feed repo.json '.AssemblyVersion=="0.4.6.0" and .AssemblyVersion==$feed[0][0].AssemblyVersion and .IconUrl!=null and .IconUrl==$feed[0][0].IconUrl'
+          unzip -p XivCircleStudio-0.4.6.zip images/icon.png | cmp - images/icon.png
+          echo '60553351f615aab2f8f502810c899f7ba9d4b48bd338be66c39a1159b4a83ed2  server/upgrade_046.py' | sha256sum -c -
+          for f in server/test*.py; do python3 -B "$f"; done
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git rm --cached XivCircleStudio-0.4.6.zip XivCircleStudio-0.4.6-source.zip
+          git add README.md build.ps1 up src core server test*.cs repo.json
+          git commit -m 'Prefetch Bilibili episodes and prioritize manual queues without interrupting playback' -m 'Co-authored-by: Codex <noreply@openai.com>'
+          git push origin HEAD:main
+          gh release create v0.4.6 XivCircleStudio-0.4.6.zip XivCircleStudio-0.4.6-source.zip server/upgrade_046.py --target "$(git rev-parse HEAD)" --title 'XivCircle Studio 0.4.6' --notes '优化 B 站解析、缓存和断流恢复，新增同看耗时日志。待播列表旁可开启合集自动连播，播放到 80% 且待播为空时准备下一集或下一 P。手动点播优先，仅排队并取消本集续播，不中断当前播放。自动连播与单人立即开播、多人就绪后倒数 1 秒需要升级服务端。旧版 0.4.3 至 0.4.5.1 服务端可使用附件 upgrade_046.py，升级将短暂中断同看。对应源码见 XivCircleStudio-0.4.6-source.zip。'
+
+
