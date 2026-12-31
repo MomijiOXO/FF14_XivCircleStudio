@@ -21,23 +21,13 @@ namespace XivMediaPlayer
 
         public string DependenciesDir { get; private set; }
 
-        public DependencyManager(string configDir, string pluginDir, string version, IPluginLog pluginLog)
+        public DependencyManager(string configDir, string version, IPluginLog pluginLog)
         {
             _version = version;
             _pluginLog = pluginLog;
 
-            // Check if dependencies exist in the plugin folder (e.g. for local developer compiles)
-            if (Directory.Exists(Path.Combine(pluginDir, "cef")) && Directory.Exists(Path.Combine(pluginDir, "libvlc")))
-            {
-                DependenciesDir = pluginDir;
-                CheckDependencies();
-                if (IsReady) Status = "Ready (Local Build)";
-            }
-            else
-            {
-                DependenciesDir = Path.Combine(configDir, "Dependencies");
-                CheckDependencies();
-            }
+            DependenciesDir = RuntimeLayout.DirectoryFor(configDir);
+            CheckDependencies();
         }
 
         private void CheckDependencies()

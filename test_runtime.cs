@@ -1,0 +1,45 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using XivMediaPlayer;
+using MediaPlayerCore.YtDlp;
+void Check(bool ok){if(!ok)throw new Exception("Runtime layout regression");}
+var temp=Directory.CreateTempSubdirectory("studio-runtime-");
+try{
+string root=Path.Combine(temp.FullName,"installedPlugins","XivCircleStudio");
+string current=Directory.CreateDirectory(Path.Combine(root,"0.4.1.0")).FullName;
+string old=Directory.CreateDirectory(Path.Combine(root,"0.4.0.0")).FullName;
+string dest=RuntimeLayout.DirectoryFor(Path.Combine(temp.FullName,"pluginConfigs","XivCircleStudio"));
+Directory.CreateDirectory(dest);
+var binary=new byte[2048];binary[0]=77;binary[1]=90;
+File.WriteAllBytes(Path.Combine(old,"yt-dlp.exe"),binary);
+File.WriteAllBytes(Path.Combine(old,"deno.exe"),binary);
+File.WriteAllText(Path.Combine(old,"cookies.txt"),"legacy");
+File.WriteAllText(Path.Combine(dest,"deno.exe"),"existing");
+Directory.CreateDirectory(Path.Combine(old,"bgutil-pot-provider","server","node_modules","generational-cache"));
+void Import()=>RuntimeLayout.ImportLegacyTools(current,dest,m=>throw new Exception(m));
+Import();
+Check(File.ReadAllBytes(Path.Combine(dest,"yt-dlp.exe")).SequenceEqual(binary));
+Check(File.ReadAllText(Path.Combine(dest,"deno.exe"))=="existing");
+Check(!File.Exists(Path.Combine(dest,"cookies.txt"))&&!Directory.Exists(Path.Combine(dest,"bgutil-pot-provider")));
+Check(!Directory.EnumerateFileSystemEntries(current).Any());
+Directory.Delete(current);
+Directory.CreateDirectory(current);
+Import();
+Check(File.Exists(Path.Combine(dest,"yt-dlp.exe"))&&!Directory.EnumerateFileSystemEntries(current).Any());
+Console.WriteLine("PASS upgrade, preserve existing tools, skip credentials and node_modules, remove/reinstall");
+var installer=new BinaryInstall();
+var gate=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+int requests=0;
+bool ready=false;
+Task<bool> Start()=>installer.RunAsync(()=>ready,async ()=>{requests++;ready=await gate.Task;});
+var tasks=Enumerable.Range(0,8).Select(i=>Start()).ToArray();
+Check(requests==1&&installer.Running);
+gate.SetResult(true);
+Check((await Task.WhenAll(tasks)).All(ok=>ok)&&await Start()&&requests==1);
+ready=false;requests=0;
+Check(!await installer.RunAsync(()=>ready,()=>{requests++;return Task.CompletedTask;})&&requests==3);
+Check(await Start()&&requests==4);
+Console.WriteLine("PASS shared install, three attempts, manual retry and reuse");
+}finally{temp.Delete(true);}

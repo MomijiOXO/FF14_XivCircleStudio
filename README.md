@@ -1,4 +1,4 @@
-# XivCircle Studio 同看 0.4.0
+# XivCircle Studio 同看 0.4.1
 
 XivCircle Studio 同看基于 Sebane1 开发的 [XivMediaPlayer](https://github.com/Sebane1/XivMediaPlayer) 修改而来，方便朋友们在《最终幻想 XIV》里一起看视频。感谢 Sebane1 和原项目贡献者的开源工作。
 
@@ -18,9 +18,11 @@ XivCircle Studio 同看基于 Sebane1 开发的 [XivMediaPlayer](https://github.
 
 https://momijioxo.github.io/plugins/all
 
+从 0.4.1 开始，解析器、Deno、YouTube 辅助组件和播放器依赖保存在 `%AppData%\XIVLauncherCN\pluginConfigs\XivCircleStudio\Dependencies`。播放器设置 → 来源可复制实际路径或重试下载 yt-dlp。首次升级会尝试从同看旧版本目录复制仍存在的 yt-dlp.exe 和 deno.exe，不扫描原版或复制 node_modules。需要登录的用户请自行将 cookies.txt 放入新目录。保留配置即可复用这些依赖。旧版本若因 generational-cache 阻止安装，请完全退出游戏，将报错的旧版同看文件夹从 installedPlugins 下移出备份后再安装。不要删除 pluginConfigs。
+
 首次登录需从 GitHub 下载 CEF 和 LibVLC 依赖包（约 297 MiB），以及 FFmpeg、yt-dlp 等组件。等待下载完成后输入 /circle。无需预装原版插件。订阅用于安装和更新，播放服务器地址由用户自行填写。
 
-同看默认不改动游戏背景音乐。自动静音可在播放器设置中开启，影响整个游戏。启用原版时，本地直播若无法通过 yt-dlp 解析，请使用直播直链，以免同时初始化两个内置浏览器。同看只读取自己插件目录下的 cookies.txt。
+同看默认不改动游戏背景音乐。自动静音可在播放器设置中开启，影响整个游戏。启用原版时，本地直播若无法通过 yt-dlp 解析，请使用直播直链，以免同时初始化两个内置浏览器。同看只读取自己依赖目录中的 cookies.txt。
 
 0.3.4 修复新屏幕尚未上传就被空列表取消的问题。勾选「在游戏世界中显示」后会立即同步。若失败，可在当前区域点击「重试同步」。离开区域或切换服务器会清除未提交的临时屏幕。
 

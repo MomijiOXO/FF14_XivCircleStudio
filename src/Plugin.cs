@@ -26,7 +26,7 @@ using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Bindings.ImGui;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using MediaPlayerCore.Compositing;
-[assembly:System.Reflection.AssemblyVersion("0.4.0.0")]
+[assembly:System.Reflection.AssemblyVersion("0.4.1.0")]
 namespace XivCircle;
 [Serializable] public class Settings:IPluginConfiguration {
  public Dictionary<string,GroupProfile> Profiles {get;set;}=new();
@@ -58,10 +58,20 @@ sealed class Video:IDisposable {
  // used in classic playback. The isolated worker owns only playback and direct Bili MP4 lookup.
  static readonly SemaphoreSlim resolutionGate=new(1,1);
  async Task ResolvePage(YtDlpManager manager,string url){
-    await resolutionGate.WaitAsync().ConfigureAwait(false);
+    bool entered=false;
     try{
        if(disposed)return;
-       if(!manager.IsAvailable()){Send("fail missing");return;}
+       if(!manager.IsAvailable()){
+          Stage="正在准备 yt-dlp，等待下载完成";
+          Send("installing");
+          if(!await manager.EnsureBinaryAsync().ConfigureAwait(false)){Send("fail missing");return;}
+          if(disposed)return;
+          Send("installed");
+          Stage="正在解析网页视频";
+       }
+       await resolutionGate.WaitAsync().ConfigureAwait(false);
+       entered=true;
+       if(disposed)return;
        if(!Uri.TryCreate(url,UriKind.Absolute,out var page)||page.Scheme is not ("http" or "https") ||
           !string.IsNullOrEmpty(page.UserInfo)||url.Any(char.IsControl)){Send("fail resolve");return;}
        var normalized=page.AbsoluteUri;
@@ -99,7 +109,7 @@ sealed class Video:IDisposable {
            && value.Length<=4096 && !value.Any(char.IsControl)?value:"";
        Send("streams "+JsonSerializer.Serialize(new[]{first,audio,Header("User-Agent"),Header("Referer")}));
     }catch(Exception){if(!disposed)Send("fail resolve");}
-    finally{resolutionGate.Release();}
+    finally{if(entered)resolutionGate.Release();}
  }
  static bool WebStream(string value)=>Uri.TryCreate(value,UriKind.Absolute,out var u) &&
      u.Scheme is "http" or "https" && u.UserInfo=="" && !value.Any(char.IsControl);
@@ -119,12 +129,13 @@ sealed class Video:IDisposable {
        var x=e.Data.Split(' ');
        if(x[0]=="end"){End=true;return;}
        if(x[0]=="stage" && x.Length==2){
+          Stage=x[1] switch{"bili"=>"正在解析哔哩哔哩视频","buffer"=>"正在缓冲视频首帧",_=>"正在解析网页视频"};
           if(x[1]=="web")_ = Task.Run(()=>ResolvePage(manager,url));
-          Stage=x[1] switch{"bili"=>"正在解析哔哩哔哩视频","buffer"=>"正在缓冲视频首帧",_=>"正在解析网页视频"};return;
+          return;
        }
        if(x[0]=="error"){
           Error=e.Data switch{
-            "error missing"=>"未找到 yt-dlp，请检查依赖",
+            "error missing"=>"yt-dlp 下载失败，请在播放器设置 → 来源重试",
             "error certificate"=>"证书验证失败，请检查网络",
             "error login"=>"该视频需要登录",
             "error decode"=>"视频流无法播放",

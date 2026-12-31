@@ -623,29 +623,16 @@ namespace XivMediaPlayer
             string version = this.GetType().Assembly.GetName().Version?.ToString() ?? "0.0.0.0";
             _pluginVersion = version;
             Compositing.ShaderCompileHelper.LogIssue = message => _pluginLog.Warning(message);
-            _dependencyManager = new DependencyManager(configDir, pluginDir, "0.1.7.5", _pluginLog);
+            _dependencyManager = new DependencyManager(configDir, "0.1.7.5", _pluginLog);
 
-            // Initialize dependency update manager
-            var depUpdateManager = new DependencyUpdateManager(configDir, pluginDir, _pluginLog);
-            
-            // Check and update dependencies on startup (in background)
-            Task.Run(async () => 
-            {
-                try
-                {
-                    await depUpdateManager.CheckAndUpdateDependenciesAsync();
-                }
-                catch (Exception ex)
-                {
-                    _pluginLog.Error($"Error during dependency update check: {ex.Message}");
-                }
-            });
+            // The worker stays in the assembly directory. Its mutable tools never do.
+            string toolsDir = _dependencyManager.DependenciesDir;
+            var depUpdateManager = new DependencyUpdateManager(configDir, toolsDir, _pluginLog);
 
             System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(typeof(Plugin).Assembly)!.Resolving += (context, assemblyName) =>
             {
                 if (assemblyName.Name != null && assemblyName.Name.StartsWith("CefSharp"))
                 {
-                    string pluginDir = System.IO.Path.GetDirectoryName(_pluginInterface.AssemblyLocation.FullName) ?? "";
                     string cefPath = System.IO.Path.Combine(_dependencyManager.DependenciesDir, "cef", assemblyName.Name + ".dll");
                     if (System.IO.File.Exists(cefPath))
                     {
@@ -668,7 +655,7 @@ namespace XivMediaPlayer
             RefreshDiagnosticReportEligibility();
 
             // Initialize yt-dlp manager
-            _ytDlpManager = new YtDlpManager(pluginDir, _config.PreferredQuality) { FollowSystemProxy = _config.FollowSystemProxy, EnableSabrProxy = _config.EnableSabrProxy };
+            _ytDlpManager = new YtDlpManager(toolsDir, _config.PreferredQuality) { FollowSystemProxy = _config.FollowSystemProxy, EnableSabrProxy = _config.EnableSabrProxy };
             _ytDlpManager.OnStatusUpdate += (s, msg) =>
             {
                 _pluginLog.Info("[yt-dlp] " + msg);
@@ -698,7 +685,11 @@ namespace XivMediaPlayer
             };
 
             // Auto-download if missing, then always self-update
-            _ytDlpInitTask = Task.Run(async () => await _ytDlpManager.EnsureAvailableAsync());
+            _ytDlpInitTask = Task.Run(async () =>
+            {
+                RuntimeLayout.ImportLegacyTools(pluginDir, toolsDir, message => _pluginLog.Warning(message));
+                await _ytDlpManager.EnsureAvailableAsync();
+            });
 
             // Initialize world-space video renderer
             _worldRenderer = new WorldVideoRenderer(_config.WorldScreen, _gameGui);

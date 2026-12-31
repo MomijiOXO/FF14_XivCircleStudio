@@ -38,7 +38,7 @@ namespace XivMediaPlayer
 
                 if (Directory.Exists(_dependenciesDir))
                 {
-                    var files = Directory.GetFiles(_dependenciesDir, "*", SearchOption.AllDirectories);
+                    var files = Directory.GetFiles(_dependenciesDir, "*", SearchOption.TopDirectoryOnly);
                     _pluginLog.Verbose($"Dependencies directory contains {files.Length} files.");
                 }
 

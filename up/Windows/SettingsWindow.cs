@@ -302,7 +302,17 @@ namespace XivMediaPlayer.Windows
             {
                 ImGui.Spacing();
                 ImGui.TextColored(new Vector4(1f, 0.3f, 0.3f, 1f), Localize("Warning: No cookies.txt found!"));
-                ImGui.TextWrapped("如需登录 YouTube，可将自己的 cookies.txt 放在同看插件的 yt-dlp.exe 旁。请勿分享此文件。");
+                ImGui.TextWrapped("如需登录 YouTube，请把自己的 cookies.txt 放在下方依赖目录。请勿分享此文件。");
+            }
+            var tools = _plugin.YtDlpManager;
+            if (tools != null)
+            {
+                ImGui.TextUnformatted("依赖目录：" + _plugin.PlaybackDirectory);
+                if (ImGui.SmallButton("复制依赖目录")) ImGui.SetClipboardText(_plugin.PlaybackDirectory);
+                if (tools.DownloadingBinary) ImGui.TextDisabled("正在下载 yt-dlp…");
+                else if (!tools.IsAvailable() && ImGui.Button("重新下载 yt-dlp"))
+                    _ = Task.Run(async () => await tools.EnsureAvailableAsync());
+                else if (tools.IsAvailable()) ImGui.TextDisabled("yt-dlp 已就绪");
             }
         }
 

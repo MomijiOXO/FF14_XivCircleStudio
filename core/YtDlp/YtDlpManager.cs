@@ -712,7 +712,7 @@ namespace MediaPlayerCore.YtDlp
                     return false;
                 }
                 await EnsureDeno().ConfigureAwait(false);
-                await EnsureFfmpeg().ConfigureAwait(false);
+                // DependencyManager owns the shared FFmpeg installation.
                 await EnsurePotProvider().ConfigureAwait(false);
                 await EnsureBgutilServerAsync().ConfigureAwait(false);
                 return _bgutilServerReady;
@@ -1190,22 +1190,20 @@ namespace MediaPlayerCore.YtDlp
         /// </summary>
         public async Task EnsureAvailableAsync()
         {
-            if (!IsAvailable())
-            {
-                await DownloadYtDlp();
-            }
+            bool existing = IsAvailable();
+            if (!await EnsureBinaryAsync().ConfigureAwait(false)) return;
 
             // Download companion tools if missing
             await EnsureChromeCookieUnlock();
             await EnsureDeno();
-            await EnsureFfmpeg();
+
             if (EnableSabrProxy)
             {
                 await EnsurePotProvider();
                 await EnsureBgutilServerAsync();
             }
 
-            if (IsAvailable())
+            if (existing && IsAvailable())
             {
                 await SelfUpdate();
             }
@@ -1219,17 +1217,20 @@ namespace MediaPlayerCore.YtDlp
                 OnStatusUpdate?.Invoke(this, $"Using cookies from browser: {CookieBrowser}");
             } else
             {
-                OnStatusUpdate?.Invoke(this, "请将 cookies.txt 放入同看插件目录。");
+                OnStatusUpdate?.Invoke(this, "请将 cookies.txt 放入同看配置目录的 Dependencies 文件夹。");
             }
         }
 
         /// <summary>
         /// Downloads yt-dlp.exe from GitHub releases to the plugin directory.
         /// </summary>
-        private async Task DownloadYtDlp()
+        public Task<bool> EnsureBinaryAsync() => _binaryInstall.RunAsync(IsAvailable, async () =>
         {
-            await DownloadFile(YtDlpDownloadUrl, _ytDlpPath, "yt-dlp");
-        }
+            await DownloadFile(YtDlpDownloadUrl, _ytDlpPath, "yt-dlp").ConfigureAwait(false);
+        });
+
+        private readonly BinaryInstall _binaryInstall = new();
+        public bool DownloadingBinary => _binaryInstall.Running;
 
         /// <summary>
         /// Downloads the ChromeCookieUnlock plugin if missing.
@@ -1269,22 +1270,18 @@ namespace MediaPlayerCore.YtDlp
                 httpClient.Timeout = TimeSpan.FromMinutes(5);
                 httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("XivMediaPlayer/1.0");
 
-                using var response = await httpClient.GetAsync(url, System.Net.Http.HttpCompletionOption.ResponseHeadersRead);
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(displayName=="yt-dlp"?100:300));
+                using var response = await httpClient.GetAsync(url, System.Net.Http.HttpCompletionOption.ResponseHeadersRead, deadline.Token);
                 response.EnsureSuccessStatusCode();
 
                 // Write to a temp file first, then move (atomic-ish)
                 string tempPath = targetPath + ".tmp";
                 using (var fs = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
                 {
-                    await response.Content.CopyToAsync(fs);
+                    await response.Content.CopyToAsync(fs, deadline.Token);
                 }
 
-                // Replace existing if present
-                if (File.Exists(targetPath))
-                {
-                    File.Delete(targetPath);
-                }
-                File.Move(tempPath, targetPath);
+                File.Move(tempPath, targetPath, true);
 
                 OnStatusUpdate?.Invoke(this, $"{displayName} downloaded.");
             } catch (Exception e)
@@ -2901,36 +2898,8 @@ namespace MediaPlayerCore.YtDlp
             }
         }
 
-        private const string FfmpegZipUrl = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip";
+
         private const string PotProviderZipUrl = "https://github.com/Brainicism/bgutil-ytdlp-pot-provider/releases/latest/download/bgutil-ytdlp-pot-provider.zip";
-
-        private async Task EnsureFfmpeg()
-        {
-            string ffmpegPath = Path.Combine(PluginDir, "ffmpeg.exe");
-            if (File.Exists(ffmpegPath)) return;
-
-            string zipPath = Path.Combine(PluginDir, "ffmpeg.zip");
-            await DownloadFile(FfmpegZipUrl, zipPath, "FFmpeg");
-
-            try
-            {
-                using var archive = ZipFile.OpenRead(zipPath);
-                var entry = archive.Entries.FirstOrDefault(e => e.FullName.EndsWith("bin/ffmpeg.exe", StringComparison.OrdinalIgnoreCase));
-                if (entry != null)
-                {
-                    entry.ExtractToFile(ffmpegPath, true);
-                    OnStatusUpdate?.Invoke(this, "FFmpeg extracted successfully.");
-                }
-            }
-            catch (Exception ex)
-            {
-                OnError?.Invoke(this, new Exception("Failed to extract FFmpeg", ex));
-            }
-            finally
-            {
-                if (File.Exists(zipPath)) File.Delete(zipPath);
-            }
-        }
 
         private async Task<string> GetLatestBgutilReleaseVersionAsync()
         {

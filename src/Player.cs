@@ -91,9 +91,11 @@ unsafe class Player {
     Console.WriteLine("stage web");
     // Only the local parent can supply a resolved stream. Never forward it to the room.
     var wait=Stopwatch.StartNew();
-    while(wait.ElapsedMilliseconds<90000){
+    bool installing=false;
+    while(wait.ElapsedMilliseconds<(installing?360000:90000)){
        if(!input.TryDequeue(out var line)){Thread.Sleep(20);continue;}
        if(line.StartsWith("v ")) { initialVolume=Math.Clamp(int.Parse(line[2..]),0,100);continue; }
+       if(line=="installing"||line=="installed"){installing=line=="installing";wait.Restart();continue;}
        if(line.StartsWith("fail "))throw new Exception(line[5..]);
        if(!line.StartsWith("streams "))continue;
        var values=JsonSerializer.Deserialize<string[]>(line[8..]);
