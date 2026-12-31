@@ -1,0 +1,35 @@
+name: Release Studio 0.4.4
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-044.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'MomijiOXO/FF14_XivCircleStudio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and import 0.4.4
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha256sum -c <<'CHECK'
+          122538c0ee05190dd24caac8a585ffca4c7e571ff56b0b07235656d8a722a9e8  XivCircleStudio-0.4.4-source.zip
+          dc0ab957a0b02d6244e5b2ad40a4b4954b9241c6588773af0e7f07e918965211  XivCircleStudio-0.4.4.zip
+          CHECK
+          unzip -oq XivCircleStudio-0.4.4-source.zip
+          unzip -p XivCircleStudio-0.4.4.zip XivCircleStudio.json | jq -e --slurpfile feed repo.json '.AssemblyVersion=="0.4.4.0" and .AssemblyVersion==$feed[0][0].AssemblyVersion and .IconUrl!=null and .IconUrl==$feed[0][0].IconUrl'
+          unzip -p XivCircleStudio-0.4.4.zip images/icon.png | cmp - images/icon.png
+          echo '9fec5bb91eff237183c385250ba66d461f86af2a8efa99f3583e190c712223f4  server/upgrade_043.py' | sha256sum -c -
+          for f in server/test*.py; do python3 -B "$f"; done
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git rm --cached XivCircleStudio-0.4.4.zip XivCircleStudio-0.4.4-source.zip
+          git add README.md build.ps1 up src core server test*.cs repo.json
+          git commit -m 'Keep transferred screens selected and use standard float reset button padding' -m 'Co-authored-by: Codex <noreply@openai.com>'
+          git push origin HEAD:main
+          gh release create v0.4.4 XivCircleStudio-0.4.4.zip XivCircleStudio-0.4.4-source.zip --target "$(git rev-parse HEAD)" --title 'XivCircle Studio 0.4.4' --notes '修复屏幕从公开转入小组或转回时取消勾选、丢失选中状态的问题。转移后继续编辑原位置的屏幕，观看范围为「全部」时保持不变，其他情况跟随目标。浮窗重置按钮改用标准高度。无需升级服务器。对应源码见 XivCircleStudio-0.4.4-source.zip。'
