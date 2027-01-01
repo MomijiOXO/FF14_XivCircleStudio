@@ -3,7 +3,7 @@
     "Author": "MomijiOXO · based on Sebane1/XivMediaPlayer",
     "Name": "XivCircle Studio 同看",
     "InternalName": "XivCircleStudio",
-    "AssemblyVersion": "0.4.8.1",
+    "AssemblyVersion": "0.4.8.2",
     "Description": "输入 /circle 打开同看控制台，/circle settings 打开播放器设置，/circle screen 编辑世界屏幕。",
     "Punchline": "多人同步点播、世界屏幕和悬浮观影",
     "ApplicableVersion": "any",
@@ -19,9 +19,9 @@
     "CanUnloadAsync": false,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "LastUpdate": 1798772000,
-    "DownloadLinkInstall": "https://github.com/MomijiOXO/FF14_XivCircleStudio/releases/download/v0.4.8.1/XivCircleStudio-0.4.8.1.zip",
-    "DownloadLinkUpdate": "https://github.com/MomijiOXO/FF14_XivCircleStudio/releases/download/v0.4.8.1/XivCircleStudio-0.4.8.1.zip",
-    "DownloadLinkTesting": "https://github.com/MomijiOXO/FF14_XivCircleStudio/releases/download/v0.4.8.1/XivCircleStudio-0.4.8.1.zip"
+    "LastUpdate": 1798786076,
+    "DownloadLinkInstall": "https://github.com/MomijiOXO/FF14_XivCircleStudio/releases/download/v0.4.8.2/XivCircleStudio-0.4.8.2.zip",
+    "DownloadLinkUpdate": "https://github.com/MomijiOXO/FF14_XivCircleStudio/releases/download/v0.4.8.2/XivCircleStudio-0.4.8.2.zip",
+    "DownloadLinkTesting": "https://github.com/MomijiOXO/FF14_XivCircleStudio/releases/download/v0.4.8.2/XivCircleStudio-0.4.8.2.zip"
   }
 ]

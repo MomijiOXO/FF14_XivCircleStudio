@@ -81,16 +81,13 @@ namespace XivMediaPlayer.Windows
             if (!unified)
                 ImGui.TextWrapped("在各屏幕底部点音量条调节，点喇叭静音或恢复。只影响自己。同一视频共用一个播放器，按最高音量播放。");
 
-            float volume = _plugin.Config.LivestreamVolume;
-            bool saveVolume=false;
-            if (FineTune.Number(Localize("Stream Volume"), ref volume, 0f, 0f, 3f, "%.2f", 0.01f, ref saveVolume))
+            if (unified)
             {
-                _plugin.Config.LivestreamVolume = volume;
-                if (_plugin.MediaManager != null)
-                {
-                    _plugin.MediaManager.LiveStreamVolume = volume;
-                }
-                _plugin.Config.Save();
+                int volume = _plugin.FloatVolume("", null);
+                if (FineTune.Integer("本机音量", ref volume, 0, 100, out bool saveVolume, out _))
+                    _plugin.AdjustScreenSound("", null, volume, false);
+                if (saveVolume) _plugin.Config.Save();
+                ImGui.TextDisabled("仅影响本机，所有屏幕共用同一音量。");
             }
 
             if (_onVolumeFix != null && ImGui.Button(Localize("Fix Game Volume")))

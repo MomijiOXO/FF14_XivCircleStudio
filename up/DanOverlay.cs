@@ -21,14 +21,29 @@ internal sealed class DanOverlay : IDisposable {
     Task<Layout> building;
     Layout layout;
     int opacity;
-    long lastPosition=-1,lastAdvance;
+    long lastPosition=-1,lastAdvance,lastTick;
+    double cursor;
     internal long Clock(long target,long local,bool playing,long now){
         if(!playing||local<0){lastPosition=-1;return target;}
-        if(local!=lastPosition){lastPosition=local;lastAdvance=now;}
-        // The decoder reports every 200 ms. Smooth normal playback and stop
-        // extrapolating if this machine stalls while the group keeps watching.
-        long elapsed=Math.Clamp(now-lastAdvance,0,450);
-        return Math.Abs(target-local)<650&&elapsed<450?target:local+elapsed;
+        // Interpolate sparse decoder reports using a monotonic local clock.
+        // Network corrections must not move scrolling text back and forth.
+        long age=Math.Max(0,now-lastAdvance);
+        if(lastPosition<0 || (local!=lastPosition &&
+           (local<lastPosition-500 || local-lastPosition>age+750))){
+            cursor=Math.Abs(target-local)<250?target:local;
+            lastAdvance=lastTick=now;
+            lastPosition=local;
+            return (long)cursor;
+        }
+        if(local!=lastPosition){lastPosition=local;lastAdvance=now;age=0;}
+        long step=Math.Max(0,now-lastTick);
+        lastTick=now;
+        double predicted=cursor+step;
+        double error=local+Math.Min(age,450)-predicted;
+        // Converge gently, and hold the last position on a decoder stall.
+        double next=predicted+Math.Clamp(error*0.04,-step*0.08,step*0.08);
+        cursor=Math.Max(cursor,Math.Min(next,local+450));
+        return (long)Math.Round(cursor);
     }
     bool active;
     internal void Reset(){

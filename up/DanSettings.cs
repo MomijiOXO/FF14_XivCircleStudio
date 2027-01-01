@@ -29,7 +29,7 @@ public partial class Controller {
         }
         if(Button(4,"全员重新准备",play))Enqueue("retry");
         if(Button(5,"提前播放",play&&s.CanEarly&&s.Phase=="loading"&&s.Ready>0))Enqueue("early");
-        ImGui.SetNextWindowSize(new Vector2(ImGui.GetFontSize()*22,0),ImGuiCond.Appearing);
+        ImGui.SetNextWindowSize(new Vector2(ImGui.GetFontSize()*22,0),ImGuiCond.Always);
         if(!ImGui.BeginPopup("弹幕设置##local"))return;
         try{
             var o=cfg.Danmaku??=new();

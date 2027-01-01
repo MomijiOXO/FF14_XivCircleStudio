@@ -59,6 +59,17 @@ using(var clock=new DanOverlay()){
     Check(clock.Clock(9000,980,true,8000)==1430,"stall");
     Check(clock.Clock(500,980,false,8200)==500,"pause and seek");
 }
+using(var smooth=new DanOverlay()){
+    long prev=smooth.Clock(1000,1000,true,0);
+    for(int i=1;i<=180;i++){
+        long ms=i*16, decoder=1000+ms/240*240;
+        long t=smooth.Clock(1000+ms+(i%40<20?0:-120),decoder,true,ms);
+        Check(t>prev&&t-prev<=19,"smooth forward motion at "+ms);
+        prev=t;
+    }
+    Check(smooth.Clock(200,200,true,2900)==200,"backward seek");
+    Console.WriteLine("PASS monotonic motion under clock jitter, explicit seek");
+}
 if(args.Length==1){
     using var overlay=new DanOverlay();
     var url=args[0];

@@ -26,7 +26,7 @@ using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Bindings.ImGui;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using MediaPlayerCore.Compositing;
-[assembly:System.Reflection.AssemblyVersion("0.4.8.1")]
+[assembly:System.Reflection.AssemblyVersion("0.4.8.2")]
 namespace XivCircle;
 [Serializable] public class Settings:IPluginConfiguration {
  public Dictionary<string,GroupProfile> Profiles {get;set;}=new();
@@ -555,7 +555,7 @@ public partial class Controller:IDisposable {
     if(frameClock.Due(stamp)){
         var options=cfg.Danmaku??=new();
         dan.Update(options,Url,host.Config.PreferredQuality,host.YtDlpManager.FollowSystemProxy,LivePlayback);
-        long displayTime=options.Enabled?dan.Clock(target,video.Time,run,Now):target;
+        long displayTime=options.Enabled?dan.Clock(target,video.Time,run,(long)(stamp*(1000.0/Stopwatch.Frequency))):target;
         var next=video.Frame(textures,dan,options,displayTime,frame);
         if(next!=null){
             frameClock.Present(stamp);

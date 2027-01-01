@@ -23,9 +23,10 @@ namespace XivMediaPlayer.Compositing
         private bool _showingLoadingOverlay;
         private bool _disposed = false;
 
-        // Half-res overlay keeps GPU uploads small; the panel is only a small centered HUD.
-        private const int LoadingOverlayWidth = 480;
-        private const int LoadingOverlayHeight = 270;
+        // Preserve panel geometry while rasterizing text at four times the linear resolution.
+        private const int LoadingScale = 4;
+        private const int LoadingOverlayWidth = 480 * LoadingScale;
+        private const int LoadingOverlayHeight = 270 * LoadingScale;
         private const int MinStatusUploadIntervalMs = 750;
 
         public unsafe IntPtr TextureHandle
@@ -183,8 +184,9 @@ namespace XivMediaPlayer.Compositing
                 gfx.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
                 gfx.Clear(Color.Transparent);
 
-                DrawLoadingOverlayChrome(gfx, LoadingOverlayWidth, LoadingOverlayHeight);
-                DrawLoadingOverlayStatus(gfx, LoadingOverlayWidth, LoadingOverlayHeight, statusMessage);
+                gfx.ScaleTransform(LoadingScale, LoadingScale);
+                DrawLoadingOverlayChrome(gfx, 480, 270);
+                DrawLoadingOverlayStatus(gfx, 480, 270, statusMessage);
             }
 
             return CreateTextureFromBitmap(bmp, LoadingOverlayWidth, LoadingOverlayHeight);
@@ -208,7 +210,7 @@ namespace XivMediaPlayer.Compositing
                 gfx.DrawRectangle(panelPen, panelX, panelY, panelWidth, panelHeight);
             }
 
-            using var titleFont = new Font("Arial", 14, FontStyle.Bold, GraphicsUnit.Pixel);
+            using var titleFont = new Font("Microsoft YaHei UI", 14, FontStyle.Bold, GraphicsUnit.Pixel);
             using var textBrush = new SolidBrush(Color.White);
             var centerFormat = new StringFormat
             {
@@ -241,8 +243,8 @@ namespace XivMediaPlayer.Compositing
             float panelX = (width - panelWidth) * 0.5f;
             float panelY = (height - panelHeight) * 0.5f - (10f * height / 540f);
 
-            using var subFont = new Font("Microsoft YaHei UI", 11, FontStyle.Regular, GraphicsUnit.Pixel);
-            using var subBrush = new SolidBrush(Color.FromArgb(220, 210, 210, 210));
+            using var subFont = new Font("Microsoft YaHei UI", 11, FontStyle.Bold, GraphicsUnit.Pixel);
+            using var subBrush = new SolidBrush(Color.FromArgb(255, 240, 240, 245));
             var centerFormat = new StringFormat
             {
                 Alignment = StringAlignment.Center,
@@ -251,11 +253,11 @@ namespace XivMediaPlayer.Compositing
                 FormatFlags = StringFormatFlags.NoWrap,
             };
 
-            var subRect = new RectangleF(panelX + 6, panelY + 24, panelWidth - 12, 10);
+            var subRect = new RectangleF(panelX + 6, panelY + 23, panelWidth - 12, 17);
             gfx.DrawString(statusMessage, subFont, subBrush, subRect, centerFormat);
         }
 
-        private IDalamudTextureWrap? CreateTextureFromBitmap(Bitmap bmp, int width, int height)
+        private unsafe IDalamudTextureWrap? CreateTextureFromBitmap(Bitmap bmp, int width, int height)
         {
             var bmpData = bmp.LockBits(
                 new Rectangle(0, 0, width, height),
@@ -264,8 +266,8 @@ namespace XivMediaPlayer.Compositing
             try
             {
                 int bytes = Math.Abs(bmpData.Stride) * bmp.Height;
-                var rawData = new byte[bytes];
-                Marshal.Copy(bmpData.Scan0, rawData, 0, bytes);
+                // CreateFromRaw consumes this span synchronously while the bitmap is locked.
+                var rawData = new ReadOnlySpan<byte>(bmpData.Scan0.ToPointer(), bytes);
 
                 return _textureProvider.CreateFromRaw(
                     Dalamud.Interface.Textures.RawImageSpecification.Bgra32(width, height),
