@@ -46,6 +46,11 @@ namespace XivMediaPlayer.Windows {
         if(held)_snapHint="请先选择已启用且有移动权限的屏幕。";
         return;
       }
+      if (!_plugin.BeginSnapThroughScreens()) {
+        _snap=default;
+        _snapHint="请先松开鼠标结束拖动。";
+        return;
+      }
       var draw=ImGui.GetForegroundDrawList();
       if (_snap.Locked(id)) {
         _snapHint="已放置，松开组合键后可重新定位。";
@@ -56,7 +61,9 @@ namespace XivMediaPlayer.Windows {
       var mouse=ImGui.GetMousePos();
       var viewport=ImGui.GetMainViewport();
       var local=mouse-viewport.Pos;
-      if (saving || ImGui.GetIO().WantCaptureMouse || !(local.X>=0 && local.Y>=0 &&
+      // Our previous capture expires on the next frame. Keep real UI blocked.
+      if (saving || ImGui.GetIO().WantCaptureMouse || ImGui.IsWindowHovered(ImGuiHoveredFlags.AnyWindow) ||
+          ImGui.IsAnyItemActive() || !(local.X>=0 && local.Y>=0 &&
           local.X<viewport.Size.X && local.Y<viewport.Size.Y)) {
         _snap=default;
         _snapHint=saving?"请等待屏幕同步完成。":"将鼠标移出界面并指向场景表面。";
@@ -512,7 +519,7 @@ namespace XivMediaPlayer.Windows {
 
       ImGui.Spacing();
       ImGui.TextColored(new Vector4(0.7f, 1f, 0.7f, 1f), Localize("Quick Snap:"));
-      ImGui.TextWrapped("按住 Ctrl + Shift 指向平整表面，标记变绿时屏幕会自动贴合表面朝向，保持原有大小。松开再按可重新定位。");
+      ImGui.TextWrapped("按住 Ctrl + Shift 可穿透已有屏幕，指向后方表面。标记变绿时自动贴合，保持原有大小。松开再按可微调位置。");
       if (_snapHint!="") ImGui.TextWrapped(_snapHint);
       ImGui.Spacing();
 

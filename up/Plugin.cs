@@ -548,6 +548,14 @@ namespace XivMediaPlayer
         private static extern IntPtr GetForegroundWindow();
 
         private bool _placementCaptureRequested;
+        private bool _snapThroughScreens;
+        internal bool BeginSnapThroughScreens()
+        {
+            // A live drag must still receive its release. Otherwise let the
+            // scene picker own this frame, even over an existing TV or handle.
+            _snapThroughScreens = !_placementManipulator.IsDragging;
+            return _snapThroughScreens;
+        }
         internal bool EditingPlacement => IsScreenPlacementEditingActive();
         internal bool PlacementBusy => _pendingPlacementSyncLocationKey != null || _placementManipulator.IsDragging || ServerClient.SavingScreens;
         private IntPtr _mainWindowHandle;
@@ -5033,6 +5041,7 @@ namespace XivMediaPlayer
             _videoWindow.UpdateFrame();
             UpdateVideoTitles();
 
+            _snapThroughScreens = false;
             _windowSystem.Draw();
 
 
@@ -5163,7 +5172,7 @@ namespace XivMediaPlayer
                     System.Numerics.Vector2 uv = new System.Numerics.Vector2(-1, -1);
                     TvPlacement? hoveredTv = null;
 
-                    if (roomTvsToRender.Count > 0 && cameraPos.HasValue && cameraForward.HasValue)
+                    if (!_snapThroughScreens && roomTvsToRender.Count > 0 && cameraPos.HasValue && cameraForward.HasValue)
                     {
                         TryGetHoveredTv(
                             cameraPos.Value,
@@ -5212,7 +5221,7 @@ namespace XivMediaPlayer
                     bool imguiWantsMouse = ImGui.GetIO().WantCaptureMouse;
 
                     bool housingPlacementEdit = false;
-                    bool placementEditActive = screenPlacementEditing && !(Shared && Circle.Transferring)
+                    bool placementEditActive = !_snapThroughScreens && screenPlacementEditing && !(Shared && Circle.Transferring)
                         && cameraPos.HasValue && cameraForward.HasValue;
                     if (placementEditActive)
                     {
@@ -5260,7 +5269,7 @@ namespace XivMediaPlayer
                     bool isOnTv = uv.X >= 0 && uv.X <= 1 && uv.Y >= 0 && uv.Y <= 1;
                     // Leave the video surface to the game. Only capture genuine controls,
                     // never alternating ImGui's current-frame output while a button is held.
-                    bool interactive = hasFocus && !screenPlacementEditing && !isRightMousePressed &&
+                    bool interactive = hasFocus && !_snapThroughScreens && !screenPlacementEditing && !isRightMousePressed &&
                         (!imguiWantsMouse || _controlCaptureRequested) &&
                         !ImGui.IsWindowHovered(ImGuiHoveredFlags.AnyWindow) && !ImGui.IsAnyItemActive();
                     bool overControl = interactive && isOnTv &&
@@ -5713,7 +5722,7 @@ namespace XivMediaPlayer
                     _prevCameraUp = cameraUp;
                     _prevViewProjMatrix = viewProjMatrix;
 
-                    if (screenPlacementEditing)
+                    if (screenPlacementEditing && !_snapThroughScreens)
                     {
                         _placementManipulator.DrawOverlay(_gameGui, cameraPos ?? _cachedLocalPlayerPosition ?? System.Numerics.Vector3.Zero);
                     }

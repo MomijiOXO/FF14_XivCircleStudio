@@ -16,11 +16,18 @@ var obj=Activator.CreateInstance(type);
 var count=0;
 type.GetMethod("Configure").Invoke(obj,new object[]{null,null,(Action)(()=>count++)});
 var field=type.GetField("_dragMode",BindingFlags.NonPublic|BindingFlags.Instance);
+var pluginType=asm.GetType("XivMediaPlayer.Plugin");
+var plugin=System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(pluginType);
+var instance=BindingFlags.NonPublic|BindingFlags.Instance;
+pluginType.GetField("_placementManipulator",instance).SetValue(plugin,obj);
+bool PassThrough()=>(bool)pluginType.GetMethod("BeginSnapThroughScreens",instance).Invoke(plugin,null);
+if(!PassThrough())throw new Exception("idle screen blocked scene placement");
 void Drag(bool down,bool released,float x){
  type.GetMethod("HandleInput").Invoke(obj,new object[]{true,null,Vector3.Zero,Vector3.UnitZ,Vector3.UnitX,Vector3.UnitY,1f,1f,new Vector2(x,0),false,released,down,null});
 }
 foreach(var released in new[]{true,false}){
  field.SetValue(obj,Enum.Parse(field.FieldType,"RotateYaw"));
+ if(PassThrough())throw new Exception("scene placement interrupted drag");
  for(int i=0;i<=60;i++)Drag(true,false,i);
  var working=type.GetProperty("WorkingTransform").GetValue(obj);
  var rotation=(Vector3)working.GetType().GetProperty("RotationDegrees").GetValue(working);
@@ -28,6 +35,7 @@ foreach(var released in new[]{true,false}){
  Drag(false,released,60);
  type.GetMethod("EndDrag").Invoke(obj,null);
  if((bool)type.GetProperty("IsDragging").GetValue(obj))throw new Exception("Stuck drag");
+ if(!PassThrough())throw new Exception("scene placement blocked after release");
 }
 if(count!=2)throw new Exception("Duplicate or missed commit");
 Console.WriteLine("PASS continuous drag, normal and missed release, one commit per drag");
