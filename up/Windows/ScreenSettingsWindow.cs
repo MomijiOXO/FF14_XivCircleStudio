@@ -94,6 +94,27 @@ namespace XivMediaPlayer.Windows {
           draw.AddCircle(mouse,10f,0xff4040ffu,24,2f);
           return;
         }
+        var vp=_plugin.SnapProjection ?? default;
+        bool projected=Matrix4x4.Invert(vp,out var inverse);
+        Vector3? Probe(Vector3 world,bool coarse) {
+          if(!projected)
+            return coarse && _gameGui.WorldToScreen(world,out var pixel)?Sample(pixel):null;
+          var clip=Vector4.Transform(new Vector4(world,1),vp);
+          if(!(clip.W>0))return null;
+          var uv=new Vector2(.5f+.5f*clip.X/clip.W,.5f-.5f*clip.Y/clip.W);
+          if(!(uv.X>=0 && uv.X<1 && uv.Y>=0 && uv.Y<1))return null;
+          // Use the existing CPU depth snapshot. Only cast on the sparse grid
+          // when no depth was captured at the sample.
+          var visible=QuickSnap.FromDepth(uv,inverse,_plugin.SnapDepth(uv),camera,null);
+          if(visible.HasValue || !coarse)return visible;
+          return _gameGui.ScreenToWorld(viewport.Pos+uv*viewport.Size,out var p,80f)?p:null;
+        }
+        if(!SnapSurface.ClearObstacles(hit,camera,angles,_transform.Scale,ref target,Probe)){
+          _snap=default;
+          _snapHint="前方空间不足，请稍微后退再放置。";
+          draw.AddCircle(mouse,10f,0xff4040ffu,24,2f);
+          return;
+        }
       }
       uint color=ready?0xff80ff80u:0xff40caffu;
       draw.AddCircle(mouse,10f,color,24,2f);
@@ -553,22 +574,15 @@ namespace XivMediaPlayer.Windows {
 
       bool rotChanged = false, saveRot = false;
       rotChanged |= FineTune.Number(Localize("Yaw##rot"), ref _rotation.X, 0f, -180f, 180f, "%.1f\u00b0", 1f, ref saveRot);
+      if (FineTune.AnglePresets("yaw",ref _rotation.X)) rotChanged = saveRot = true;
       rotChanged |= FineTune.Number(Localize("Pitch##rot"), ref _rotation.Y, 0f, -90f, 90f, "%.1f\u00b0", 1f, ref saveRot);
-      if (FineTune.Pitch(ref _rotation.Y)) rotChanged = saveRot = true;
+      if (FineTune.AnglePresets("pitch",ref _rotation.Y)) rotChanged = saveRot = true;
       if (rotChanged) {
         _transform.RotationDegrees = new Vector3(_rotation.Y, _rotation.X, 0);
       }
       if (saveRot) {
         _onSave?.Invoke();
       }
-
-      if (ImGui.Button(Localize("Face North"))) { _rotation.X = 0; _transform.RotationDegrees = new Vector3(_rotation.Y, 0, 0); _onSave?.Invoke(); }
-      ImGui.SameLine();
-      if (ImGui.Button(Localize("Face East"))) { _rotation.X = 90; _transform.RotationDegrees = new Vector3(_rotation.Y, 90, 0); _onSave?.Invoke(); }
-      ImGui.SameLine();
-      if (ImGui.Button(Localize("Face South"))) { _rotation.X = 180; _transform.RotationDegrees = new Vector3(_rotation.Y, 180, 0); _onSave?.Invoke(); }
-      ImGui.SameLine();
-      if (ImGui.Button(Localize("Face West"))) { _rotation.X = -90; _transform.RotationDegrees = new Vector3(_rotation.Y, -90, 0); _onSave?.Invoke(); }
 
       ImGui.Spacing();
       ImGui.Separator();

@@ -28,7 +28,13 @@ internal struct QuickSnap {
 
     internal static Vector3? CursorHit(Vector2 uv,Matrix4x4 vp,float depth,
         Vector3 eye,Vector3? collision) {
-        if(!(depth>0 && depth<1) || !Matrix4x4.Invert(vp,out var inv))return collision;
+        if(!Matrix4x4.Invert(vp,out var inv))return collision;
+        return FromDepth(uv,inv,depth,eye,collision);
+    }
+
+    internal static Vector3? FromDepth(Vector2 uv,Matrix4x4 inv,float depth,
+        Vector3 eye,Vector3? collision) {
+        if(!(depth>0 && depth<1))return collision;
         var h=Vector4.Transform(new Vector4(uv.X*2-1,1-uv.Y*2,depth,1),inv);
         if(!(h.W>0))return collision;
         var visible=new Vector3(h.X,h.Y,h.Z)/h.W;

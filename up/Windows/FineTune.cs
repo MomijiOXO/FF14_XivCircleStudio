@@ -59,12 +59,14 @@ internal static class FineTune {
         return changed||before!=value;
     }
     static readonly int[] Angles={-90,-45,0,45,90};
-    internal static bool Pitch(ref float value){
+    internal static bool AnglePresets(string axis,ref float value){
         bool changed=false;
+        ImGui.PushID(axis);
         foreach(int angle in Angles){
             if(angle!=-90)ImGui.SameLine();
-            if(ImGui.Button(angle+"°##pitch")){value=angle;changed=true;}
+            if(ImGui.Button(angle+"°")){value=angle;changed=true;}
         }
+        ImGui.PopID();
         return changed;
     }
 }

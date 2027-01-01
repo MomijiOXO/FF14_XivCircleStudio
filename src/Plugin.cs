@@ -26,7 +26,7 @@ using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Bindings.ImGui;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using MediaPlayerCore.Compositing;
-[assembly:System.Reflection.AssemblyVersion("0.4.8.9")]
+[assembly:System.Reflection.AssemblyVersion("0.4.8.10")]
 namespace XivCircle;
 [Serializable] public class Settings:IPluginConfiguration {
  public Dictionary<string,GroupProfile> Profiles {get;set;}=new();
@@ -719,8 +719,9 @@ public partial class Controller:IDisposable {
            FineTune.Number("位置 Y",ref pos.Y,0.03f,-1000,1000,"%.2f",0.01f,ref done);
            FineTune.Number("位置 Z",ref pos.Z,0.03f,-1000,1000,"%.2f",0.01f,ref done);
            FineTune.Number("俯仰",ref rot.X,0,-90,90,"%.1f°",1,ref done);
-           FineTune.Pitch(ref rot.X);
+           FineTune.AnglePresets("pitch",ref rot.X);
            FineTune.Number("水平",ref rot.Y,0,-180,180,"%.1f°",1,ref done);
+           FineTune.AnglePresets("yaw",ref rot.Y);
            FineTune.Number("翻滚",ref rot.Z,0,-180,180,"%.1f°",1,ref done);
            ImGui.EndDisabled();
            ImGui.BeginDisabled(!Allowed(Resize));

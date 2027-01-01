@@ -42,3 +42,32 @@ for(int i=0;i<8;i++){
 }
 if(SnapSurface.Align(point,eye,ring,new(4,2),out _,out _))throw new Exception("ambiguous corner");
 Console.WriteLine($"PASS {cases} surface orientations, camera angles and sizes, all corners clear, ambiguous seam rejected");
+foreach(var degrees in new[]{Vector3.Zero,new Vector3(0,90,0),new Vector3(35,-47,0)}){
+    var rad=degrees*MathF.PI/180;
+    var m=Matrix4x4.CreateFromYawPitchRoll(rad.Y,rad.X,0);
+    var n=Vector3.Transform(Vector3.UnitZ,m);
+    var right=Vector3.Transform(Vector3.UnitX,m);
+    var up=Vector3.Transform(Vector3.UnitY,m);
+    var cam=point+n*5+right*1.5f;
+    Vector3 Place(float width,bool coarseOnly=false){
+        var start=point+(cam-point)*(.035f/5);
+        Vector3? Probe(Vector3 p,bool coarse){
+            if(coarseOnly && !coarse)return null;
+            var x=Vector3.Dot(p-point,right);
+            var y=Vector3.Dot(p-point,up);
+            float d=x>.65f && x<1.1f ? .34f : 0;
+            if(x>1.5f && y>.75f)d=.58f;
+            if(x<-.5f)d=2.5f;
+            return cam+(p-cam)*((5-d)/Vector3.Dot(cam-p,n));
+        }
+        if(!SnapSurface.ClearObstacles(point,cam,degrees,new(width,2),ref start,Probe))
+            throw new Exception("unexpected rejection");
+        if(Vector3.Cross(start-point,cam-point).Length()>.001f)throw new Exception("cursor moved");
+        return start;
+    }
+    if(Math.Abs(Vector3.Dot(Place(1)-point,n)-.035f)>.001f)throw new Exception("outside panel");
+    foreach(bool sparse in new[]{false,true})
+        if(Math.Abs(Vector3.Dot(Place(2.5f,sparse)-point,n)-.375f)>.001f)throw new Exception("interior pillar");
+    if(Math.Abs(Vector3.Dot(Place(4)-point,n)-.615f)>.001f)throw new Exception("highest corner");
+}
+Console.WriteLine("PASS interior pillar, rotated and tilted panels, sparse fallback, highest corner and cursor alignment");

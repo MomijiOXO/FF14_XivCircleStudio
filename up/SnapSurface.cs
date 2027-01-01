@@ -9,6 +9,42 @@ internal static class SnapSurface {
         return distance>.05f && distance<=80f;
     }
 
+    // Probe sight lines across the projected panel, including the interior.
+    // Moving along the original cursor ray keeps the aim fixed. The projection
+    // grows as the screen moves closer, so check the new footprint as well.
+    internal static bool ClearObstacles(Vector3 point,Vector3 camera,Vector3 angles,
+        Vector2 size,ref Vector3 center,Func<Vector3,bool,Vector3?> sample){
+        var radians=angles*(MathF.PI/180);
+        var matrix=Matrix4x4.CreateFromYawPitchRoll(radians.Y,radians.X,0);
+        var n=Vector3.Transform(Vector3.UnitZ,matrix);
+        var right=Vector3.Transform(Vector3.UnitX,matrix)*size.X;
+        var up=Vector3.Transform(Vector3.UnitY,matrix)*size.Y;
+        var view=camera-point;
+        float distance=Vector3.Dot(view,n);
+        float gap=Vector3.Dot(center-point,n);
+        if(!(distance>0 && gap>0))return false;
+        // Limit clearance to nearby relief, not distant objects in the room.
+        float reach=Math.Clamp(Math.Max(size.X,size.Y)*.35f,.6f,1.5f);
+        float offset=gap;
+        for(int pass=0;pass<3;pass++){
+            float next=offset;
+            for(int y=0;y<=32;y++){
+                var row=center+up*(y/32f-.5f);
+                for(int x=0;x<=64;x++){
+                    var probe=row+right*(x/64f-.5f);
+                    if(sample(probe,x%4==0 && y%4==0) is not {} hit)continue;
+                    float depth=Vector3.Dot(hit-point,n);
+                    if(depth>0 && depth<=reach)next=Math.Max(next,depth+gap);
+                }
+            }
+            if(next-offset<.003f)return true;
+            if(next>=distance*.8f)return false;
+            offset=next;
+            center=point+view*(offset/distance);
+        }
+        return true;
+    }
+
     // Ring order: E, SE, S, SW, W, NW, N, NE. Opposite samples form
     // tangents. Require agreement across the patch, not just one triangle.
     internal static bool Align(Vector3 point,Vector3 camera,ReadOnlySpan<Vector3?> ring,
