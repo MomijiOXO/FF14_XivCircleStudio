@@ -1,0 +1,36 @@
+name: Release Studio 0.4.8.4
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-0484.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'MomijiOXO/FF14_XivCircleStudio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and import 0.4.8.4
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha256sum -c <<'CHECK'
+          573f5ef4e26adb9ebdc80dba5e275719b895adae527b5ae1e875204e5237e914  XivCircleStudio-0.4.8.4-source.zip
+          cdfe3a1548f44322342fa4c2db3cbaf471ceba816fd367f70040351489391c0f  XivCircleStudio-0.4.8.4.zip
+          1fe2b64bc38844c1ea3421319791aa414508ed150b40fef23c3f26190bfca4e4  xivcircle-hybrid.pyz
+          CHECK
+          unzip -oq XivCircleStudio-0.4.8.4-source.zip
+          unzip -p XivCircleStudio-0.4.8.4.zip XivCircleStudio.json | jq -e --slurpfile feed repo.json '.AssemblyVersion=="0.4.8.4" and .AssemblyVersion==$feed[0][0].AssemblyVersion and .IconUrl!=null and .IconUrl==$feed[0][0].IconUrl'
+          unzip -p XivCircleStudio-0.4.8.4.zip images/icon.png | cmp - images/icon.png
+          python3 -I -B xivcircle-hybrid.pyz test
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git rm --cached xivcircle-hybrid.pyz XivCircleStudio-0.4.8.4.zip XivCircleStudio-0.4.8.4-source.zip
+          git add QRCoder-LICENSE.txt test_render_hd.py README.md build.ps1 up src core server test*.cs repo.json
+          git commit -m 'Snap screens to furniture surfaces and flip facing without changing pitch' -m 'Co-authored-by: Codex <noreply@openai.com>'
+          git push origin HEAD:refs/tags/v0.4.8.4
+          gh release create v0.4.8.4 XivCircleStudio-0.4.8.4.zip XivCircleStudio-0.4.8.4-source.zip xivcircle-hybrid.pyz --verify-tag --title 'XivCircle Studio 0.4.8.4' --notes '在「放在镜头前」右侧新增「镜像翻转屏幕」，水平转向 180° 并保留俯仰角、位置和尺寸。室内快速吸附会按当前屏幕宽高、家具碰撞和可用画面深度估算悬浮距离，减少凸起遮挡和屏幕下沿穿入地板。调整大小后重新按 Ctrl + Shift 吸附即可重算。模拟测试已通过，尚未在游戏内实测。无需升级服务器。'
+          git push origin HEAD:main
