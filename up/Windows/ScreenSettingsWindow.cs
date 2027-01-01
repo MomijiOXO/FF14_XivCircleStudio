@@ -83,9 +83,13 @@ namespace XivMediaPlayer.Windows {
         return;
       }
       long now=Environment.TickCount64;
-      if (now>=_nextPick || _candidateScreen!=id) {
+      // Recheck the cursor on the first frame eligible for snapping.
+      bool confirm=_candidate!=0 && QuickSnap.Ready(now,_candidateSince)
+          && !QuickSnap.Ready(_nextPick-50,_candidateSince);
+      if (now>=_nextPick || _candidateScreen!=id || confirm) {
         _nextPick=now+50;
         Vector3? hit=_gameGui.ScreenToWorld(mouse,out var point,80f) ? point : null;
+        hit=_plugin.SnapCursorHit(local/viewport.Size,hit);
         var items=room->FurnitureManager.FurnitureMemory;
         float best=float.PositiveInfinity;
         int pick=0;
@@ -93,8 +97,11 @@ namespace XivMediaPlayer.Windows {
           ref var item=ref items[i];
           if (item.Id==0 || !float.IsFinite(item.Rotation))continue;
           Vector3 pos=item.Position;
-          if (!float.IsFinite(pos.LengthSquared()) || !_gameGui.WorldToScreen(pos,out var pixel))continue;
-          float score=QuickSnap.Score(pos,hit,Vector2.Distance(pixel,mouse),_plugin.SnapCamera);
+          if (!float.IsFinite(pos.LengthSquared()))continue;
+          bool inView=_gameGui.WorldToScreen(pos,out var pixel);
+          if (!inView && hit==null)continue;
+          float score=QuickSnap.Score(pos,hit,inView?Vector2.Distance(pixel,mouse):float.PositiveInfinity,
+              _plugin.SnapCamera,item.Rotation);
           if (!(score<best))continue;
           best=score; pick=i+1;
           _candidatePosition=pos; _candidateYaw=item.Rotation; _candidateHit=hit;
@@ -104,11 +111,12 @@ namespace XivMediaPlayer.Windows {
         _candidate=pick;
       }
       if (_candidate==0) {
-        _snapHint="未找到家具，请指向家具底部或切换至布置模式。";
+        _snapHint="未找到家具，请指向家具正面或切换至布置模式。";
         return;
       }
       bool ready=QuickSnap.Ready(now,_candidateSince);
-      if (_gameGui.WorldToScreen(_candidatePosition,out var marker)) {
+      if (_gameGui.WorldToScreen(_candidatePosition,out var marker) ||
+          (_candidateHit is {} surface && _gameGui.WorldToScreen(surface,out marker))) {
         var draw=ImGui.GetForegroundDrawList();
         uint color=ready ? 0xff80ff80u : 0xff40caffu;
         draw.AddCircle(marker,10f,color,24,2f);

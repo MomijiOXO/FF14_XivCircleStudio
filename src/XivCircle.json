@@ -2,7 +2,7 @@
   "Author": "MomijiOXO · based on Sebane1/XivMediaPlayer",
   "Name": "XivCircle Studio 同看",
   "InternalName": "XivCircleStudio",
-  "AssemblyVersion": "0.4.8.4",
+  "AssemblyVersion": "0.4.8.5",
   "Description": "输入 /circle 打开同看控制台，/circle settings 打开播放器设置，/circle screen 编辑世界屏幕。",
   "Punchline": "多人同步点播、世界屏幕和悬浮观影",
   "ApplicableVersion": "any",

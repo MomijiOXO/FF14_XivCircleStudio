@@ -552,6 +552,15 @@ namespace XivMediaPlayer
         internal bool PlacementBusy => _pendingPlacementSyncLocationKey != null || _placementManipulator.IsDragging || ServerClient.SavingScreens;
         private IntPtr _mainWindowHandle;
         internal System.Numerics.Vector3? SnapCamera => _prevCameraPos;
+        internal System.Numerics.Vector3? SnapCursorHit(System.Numerics.Vector2 uv,
+            System.Numerics.Vector3? collision)
+        {
+            if (_depthCapture?.ReadDepthEnabled!=true || _prevViewProjMatrix is not {} vp ||
+                SnapCamera is not {} eye) return collision;
+            float depth=_depthCapture.GetDepthAt((int)(uv.X*_depthCapture.DepthWidth),
+                (int)(uv.Y*_depthCapture.DepthHeight));
+            return XivCircle.QuickSnap.CursorHit(uv,vp,depth,eye,collision);
+        }
         internal float SnapVisibleDepth(System.Numerics.Vector3 center,System.Numerics.Vector3 right,
             System.Numerics.Vector3 front,System.Numerics.Vector2 size,float reach)
         {
