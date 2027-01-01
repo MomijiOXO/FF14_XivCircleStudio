@@ -1,0 +1,36 @@
+name: Release Studio 0.4.8.5
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-0485.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'MomijiOXO/FF14_XivCircleStudio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and import 0.4.8.5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha256sum -c <<'CHECK'
+          63365657c0f2d3f476b96e368ce88c6754d9f04971bca6822ebca4f824c17f32  XivCircleStudio-0.4.8.5-source.zip
+          320b9565fc1bd20d3b97dc9e19cb2802b326937f8fd07ce9d97be14ad1360900  XivCircleStudio-0.4.8.5.zip
+          1fe2b64bc38844c1ea3421319791aa414508ed150b40fef23c3f26190bfca4e4  xivcircle-hybrid.pyz
+          CHECK
+          unzip -oq XivCircleStudio-0.4.8.5-source.zip
+          unzip -p XivCircleStudio-0.4.8.5.zip XivCircleStudio.json | jq -e --slurpfile feed repo.json '.AssemblyVersion=="0.4.8.5" and .AssemblyVersion==$feed[0][0].AssemblyVersion and .IconUrl!=null and .IconUrl==$feed[0][0].IconUrl'
+          unzip -p XivCircleStudio-0.4.8.5.zip images/icon.png | cmp - images/icon.png
+          python3 -I -B xivcircle-hybrid.pyz test
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git rm --cached xivcircle-hybrid.pyz XivCircleStudio-0.4.8.5.zip XivCircleStudio-0.4.8.5-source.zip
+          git add QRCoder-LICENSE.txt test_render_hd.py README.md build.ps1 up src core server test*.cs repo.json
+          git commit -m 'Improve foreground selection and tall shelf detection for quick snap' -m 'Co-authored-by: Codex <noreply@openai.com>'
+          git push origin HEAD:refs/tags/v0.4.8.5
+          gh release create v0.4.8.5 XivCircleStudio-0.4.8.5.zip XivCircleStudio-0.4.8.5-source.zip xivcircle-hybrid.pyz --verify-tag --title 'XivCircle Studio 0.4.8.5' --notes '优化室内快速吸附。结合鼠标位置的画面深度和家具朝向，减少误选后方家具，改善高书架上层、两侧及底部在视野外时的识别。模拟测试已通过，尚未在游戏内实测。无需升级服务器。'
+          git push origin HEAD:main
