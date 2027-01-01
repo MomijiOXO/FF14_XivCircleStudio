@@ -33,6 +33,7 @@ unsafe class Player {
  static byte* frame;
  static byte* shared;
  static int frames,formatGeneration;
+ static bool doubleBuffer;
  static ConcurrentQueue<string> input=new();
  // Negotiate a proportional RV32 frame within the original shared memory budget.
  // Store per-format dimensions in VLC's opaque value, including across resolution changes.
@@ -66,11 +67,25 @@ unsafe class Player {
    int w=(int)o>>16,h=(int)o&65535;
    if(w<=0||w>W||h<=0||h>W||w*h>W*H)return;
    int row=w*4,pitch=(row+31)&~31;
-   Interlocked.Increment(ref *(int*)shared);
-   ((int*)shared)[1]=w;((int*)shared)[2]=h;
-   if(row==pitch)Buffer.MemoryCopy(frame,shared+64,Size,row*h);
-   else for(int y=0;y<h;y++)Buffer.MemoryCopy(frame+y*pitch,shared+64+y*row,row,row);
-   Interlocked.Increment(ref *(int*)shared);
+   // Publish only complete slots. Older hosts provide a single slot.
+   int seq=Volatile.Read(ref *(int*)shared);
+   int slot=doubleBuffer?(seq>>1)&1:0;
+   if(!doubleBuffer)Interlocked.Increment(ref *(int*)shared);
+   if(doubleBuffer)Interlocked.Exchange(ref ((int*)shared)[8+slot],seq+1);
+   byte* target=shared+64+slot*Size;
+   var alpha=new System.Numerics.Vector<uint>(0xff000000u);
+   int step=System.Numerics.Vector<uint>.Count;
+   for(int y=0;y<h;y++){
+      var src=new ReadOnlySpan<uint>(frame+y*pitch,w);
+      var dst=new Span<uint>(target+y*row,w);
+      int x=0;
+      for(;x<=w-step;x+=step)(new System.Numerics.Vector<uint>(src.Slice(x,step))|alpha).CopyTo(dst.Slice(x,step));
+      for(;x<w;x++)dst[x]=src[x]|0xff000000u;
+   }
+   int offset=doubleBuffer?4+slot*2:1;
+   ((int*)shared)[offset]=w;((int*)shared)[offset+1]=h;
+   if(doubleBuffer)Volatile.Write(ref ((int*)shared)[8+slot],unchecked(seq+2));
+   Interlocked.Exchange(ref *(int*)shared,unchecked(seq+2));
    Interlocked.Increment(ref frames);
  }
  static string[] Resolve(string url){
@@ -120,6 +135,7 @@ unsafe class Player {
     if(args.Length>4&&int.TryParse(args[4],out int height)&&height is 720 or 1080){H=height;W=H*16/9;}
     using var map=MemoryMappedFile.OpenExisting(args[0]);
     using var view=map.CreateViewAccessor();
+    doubleBuffer=view.Capacity>=64+2*Size;
     byte* basePtr=null;view.SafeMemoryMappedViewHandle.AcquirePointer(ref basePtr);shared=basePtr;
     frame=(byte*)NativeMemory.AlignedAlloc((nuint)((W+8)*(H+32)*4),64);
     if(frame==null)throw new OutOfMemoryException();

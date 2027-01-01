@@ -26,7 +26,7 @@ using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Bindings.ImGui;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using MediaPlayerCore.Compositing;
-[assembly:System.Reflection.AssemblyVersion("0.4.8.0")]
+[assembly:System.Reflection.AssemblyVersion("0.4.8.1")]
 namespace XivCircle;
 [Serializable] public class Settings:IPluginConfiguration {
  public Dictionary<string,GroupProfile> Profiles {get;set;}=new();
@@ -203,7 +203,7 @@ sealed class Video:IDisposable {
        WorkingDirectory=lib,UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,
        StandardInputEncoding=new UTF8Encoding(false)};
     foreach(var x in new[]{helper,id,lib,quality.ToString(),manager?.FollowSystemProxy==true?"system":"default",render.ToString()})pi.ArgumentList.Add(x);
-    map=MemoryMappedFile.CreateNew(id,buf.Length+64);view=map.CreateViewAccessor();
+    map=MemoryMappedFile.CreateNew(id,2*buf.Length+64);view=map.CreateViewAccessor();
     proc=new Process{StartInfo=pi,EnableRaisingEvents=true};
     proc.OutputDataReceived+=(_,e)=>{
        if(e.Data==null)return;
@@ -255,11 +255,13 @@ sealed class Video:IDisposable {
  }
  int overlayRevision;
  long overlayTime=-1;
- public IDalamudTextureWrap Frame(ITextureProvider provider,DanOverlay overlay,DanmakuOptions options,long time){
+ readonly FrameUpload upload=new();
+ public IDalamudTextureWrap Frame(ITextureProvider provider,DanOverlay overlay,DanmakuOptions options,long time,IDalamudTextureWrap previous){
 
     int n=view.ReadInt32(0);
     if(n==0||(n&1)!=0)return null;
-    int w=view.ReadInt32(4),h=view.ReadInt32(8);
+    int slot=((n>>1)-1)&1;
+    int w=view.ReadInt32(16+slot*8),h=view.ReadInt32(20+slot*8);
     if(w<1||w>maxWidth||h<1||h>maxWidth||w*h>buf.Length/4)return null;
     ActualWidth=w;ActualHeight=h;
     bool paint=options.Enabled&&overlay.Prepare(options.Style(w,h),time);
@@ -272,18 +274,18 @@ sealed class Video:IDisposable {
         VisibleWidth=vw;VisibleHeight=vh;
     }else{VisibleWidth=w;VisibleHeight=h;}
     int bytes=w*h*4;
-    view.ReadArray(64,buf,0,bytes);
-    if(n!=view.ReadInt32(0))return null;
+    view.ReadArray(64+slot*buf.Length,buf,0,bytes);
+    Thread.MemoryBarrier();
+    if(view.ReadInt32(32+slot*4)!=n)return null;
     last=n;
-    for(int i=3;i<bytes;i+=4)buf[i]=255;
     overlayRevision=overlay.Revision;overlayTime=time;
     if(paint)overlay.Paint(buf,time);
-    return provider.CreateFromRaw(RawImageSpecification.Bgra32(w,h),buf.AsSpan(0,bytes));
+    return upload.Write(provider,previous,buf,w,h);
  }
  public void Dispose(){
     disposed=true;
     try{if(!proc.HasExited)proc.Kill(true);}catch{}
-    proc.Dispose();view.Dispose();map.Dispose();
+    upload.Dispose();proc.Dispose();view.Dispose();map.Dispose();
  }
 }
 public partial class Controller:IDisposable {
@@ -298,7 +300,8 @@ public partial class Controller:IDisposable {
  static long Now=>Environment.TickCount64;
  string address,root="",key="",status="",error="",editId="",loadError="";
  bool open=false,reported,manual,dragging;
- long poll,received,sample,lastSeek,frameAt,startAt;
+ long poll,received,sample,lastSeek,startAt;
+ FrameClock frameClock;
  int volume;
  Video video;
  State state;
@@ -390,7 +393,7 @@ public partial class Controller:IDisposable {
  }
  internal void Show()=>open=true;
  void Reset(){
-    dan.Reset();video?.Dispose();video=null;frame?.Dispose();frame=null;loadError="";reported=false;manual=false;lastSeek=Now;
+    frameClock=default;dan.Reset();video?.Dispose();video=null;frame?.Dispose();frame=null;loadError="";reported=false;manual=false;lastSeek=Now;
  }
  void Change(string next){
     channel.Dispose();channel=new();lastWatching=lastFailed=false;checkAudience=0;
@@ -536,11 +539,11 @@ public partial class Controller:IDisposable {
     bool joining=!video.Live&&!video.JoinedTimeline && (run || (state.Phase=="paused"&&Now-received<(state.CanSocket?23000:8000)));
     if(joining){
         video.JoinedTimeline=true;
-        if(target>0)video.Send("seek "+target);
+        if(FrameClock.NeedsSeek(target,video.Time))video.Send("seek "+target);
         manual=false;lastSeek=Now;
     }
     if(run!=video.Playing){
-        if(!joining && run && target>1200 && video.Length>0)video.Send("seek "+target);
+        if(!joining && run && video.Length>0 && FrameClock.NeedsSeek(target,video.Time)){video.Send("seek "+target);manual=false;}
         if(run)video.LogStart();
         video.Send(run?"play":"pause");video.Playing=run;lastSeek=Now;
     }
@@ -548,13 +551,16 @@ public partial class Controller:IDisposable {
        video.Send("seek "+target);lastSeek=Now;manual=false;
     }
     if(!run&&video.Live)return;
-    if(Now>=frameAt){
-        frameAt=Now+33;
+    long stamp=Stopwatch.GetTimestamp();
+    if(frameClock.Due(stamp)){
         var options=cfg.Danmaku??=new();
         dan.Update(options,Url,host.Config.PreferredQuality,host.YtDlpManager.FollowSystemProxy,LivePlayback);
         long displayTime=options.Enabled?dan.Clock(target,video.Time,run,Now):target;
-        var next=video.Frame(textures,dan,options,displayTime);
-        if(next!=null){frame?.Dispose();frame=next;}
+        var next=video.Frame(textures,dan,options,displayTime,frame);
+        if(next!=null){
+            frameClock.Present(stamp);
+            if(!ReferenceEquals(frame,next)){frame?.Dispose();frame=next;}
+        }
     }
  }
  void Render(Screen tv){
