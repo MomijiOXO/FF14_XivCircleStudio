@@ -1,0 +1,36 @@
+name: Release Studio 0.4.8.6
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-0486.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'MomijiOXO/FF14_XivCircleStudio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and import 0.4.8.6
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha256sum -c <<'CHECK'
+          37c80dea3cb543f5315245a02b5b6157b84fbc70cfa328b6faefffbb01be85fa  XivCircleStudio-0.4.8.6-source.zip
+          fd698c85ffc3224299e9bc051ac7e721c968c74c80f207b3ed4eae1c2e0ed9d4  XivCircleStudio-0.4.8.6.zip
+          1fe2b64bc38844c1ea3421319791aa414508ed150b40fef23c3f26190bfca4e4  xivcircle-hybrid.pyz
+          CHECK
+          unzip -oq XivCircleStudio-0.4.8.6-source.zip
+          unzip -p XivCircleStudio-0.4.8.6.zip XivCircleStudio.json | jq -e --slurpfile feed repo.json '.AssemblyVersion=="0.4.8.6" and .AssemblyVersion==$feed[0][0].AssemblyVersion and .IconUrl!=null and .IconUrl==$feed[0][0].IconUrl'
+          unzip -p XivCircleStudio-0.4.8.6.zip images/icon.png | cmp - images/icon.png
+          python3 -I -B xivcircle-hybrid.pyz test
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git rm --cached xivcircle-hybrid.pyz XivCircleStudio-0.4.8.6.zip XivCircleStudio-0.4.8.6-source.zip
+          git add QRCoder-LICENSE.txt test_render_hd.py README.md build.ps1 up src core server test*.cs repo.json
+          git commit -m 'Center the screen on the cursor hit during furniture snapping' -m 'Co-authored-by: Codex <noreply@openai.com>'
+          git push origin HEAD:refs/tags/v0.4.8.6
+          gh release create v0.4.8.6 XivCircleStudio-0.4.8.6.zip XivCircleStudio-0.4.8.6-source.zip xivcircle-hybrid.pyz --verify-tag --title 'XivCircle Studio 0.4.8.6' --notes '室内按住 Ctrl + Shift，停留至标记变绿，屏幕中心会对准鼠标指向的家具表面，并根据屏幕大小避开凸起。松开再按可重新定位。已通过模拟测试，尚未在游戏内实测。无需升级服务器。'
+          git push origin HEAD:main
