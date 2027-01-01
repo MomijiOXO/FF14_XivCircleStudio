@@ -1,0 +1,36 @@
+name: Release Studio 0.4.8.0
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-048.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'MomijiOXO/FF14_XivCircleStudio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and import 0.4.8.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha256sum -c <<'CHECK'
+          24a6ecee6ce88b36dfb75b3e5adf8636814db61a00c8b8e4aa4fb150a34613fb  XivCircleStudio-0.4.8.0-source.zip
+          2bf2199e416283a199d4ce5999c95dc845383593c0a78c9e7598e6b2ae7a6567  XivCircleStudio-0.4.8.0.zip
+          1fe2b64bc38844c1ea3421319791aa414508ed150b40fef23c3f26190bfca4e4  xivcircle-hybrid.pyz
+          CHECK
+          unzip -oq XivCircleStudio-0.4.8.0-source.zip
+          unzip -p XivCircleStudio-0.4.8.0.zip XivCircleStudio.json | jq -e --slurpfile feed repo.json '.AssemblyVersion=="0.4.8.0" and .AssemblyVersion==$feed[0][0].AssemblyVersion and .IconUrl!=null and .IconUrl==$feed[0][0].IconUrl'
+          unzip -p XivCircleStudio-0.4.8.0.zip images/icon.png | cmp - images/icon.png
+          python3 -I -B xivcircle-hybrid.pyz test
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git rm --cached xivcircle-hybrid.pyz XivCircleStudio-0.4.8.0.zip XivCircleStudio-0.4.8.0-source.zip
+          git add QRCoder-LICENSE.txt test_render_hd.py README.md build.ps1 up src core server test*.cs repo.json
+          git commit -m 'Add Bilibili QR login, local danmaku, HD rendering and default server selection' -m 'Co-authored-by: Codex <noreply@openai.com>'
+          git push origin HEAD:refs/tags/v0.4.8.0
+          gh release create v0.4.8.0 XivCircleStudio-0.4.8.0.zip XivCircleStudio-0.4.8.0-source.zip xivcircle-hybrid.pyz --verify-tag --title 'XivCircle Studio 0.4.8.0' --notes '默认连接内置同看服务器。播放器设置 → 高级 → 服务器同步可填写自建地址，留空恢复默认。新增本地 B 站弹幕、扫码登录、Cookies 导入与高清选流。支持 540P、720P、1080P 渲染，默认 720P。实际清晰度取决于账号权限与片源。0.4.7.0 混合同步服务无需升级。真实账号扫码后的高清播放和游戏内表现尚未实测。'
+          git push origin HEAD:main
