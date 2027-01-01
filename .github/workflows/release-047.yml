@@ -1,0 +1,36 @@
+name: Release Studio 0.4.7.0
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-047.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'MomijiOXO/FF14_XivCircleStudio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and import 0.4.7.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha256sum -c <<'CHECK'
+          70d5a7ce3c0bbbad400f40f82dc4f4e52cc2ee8e6207e0a127933590a5e8fae5  XivCircleStudio-0.4.7.0-source.zip
+          3dd9c5966097065e3fea75c50d2c1695104d7521967ae5e56d5f557d72ad1ef1  XivCircleStudio-0.4.7.0.zip
+          1fe2b64bc38844c1ea3421319791aa414508ed150b40fef23c3f26190bfca4e4  xivcircle-hybrid.pyz
+          CHECK
+          unzip -oq XivCircleStudio-0.4.7.0-source.zip
+          unzip -p XivCircleStudio-0.4.7.0.zip XivCircleStudio.json | jq -e --slurpfile feed repo.json '.AssemblyVersion=="0.4.7.0" and .AssemblyVersion==$feed[0][0].AssemblyVersion and .IconUrl!=null and .IconUrl==$feed[0][0].IconUrl'
+          unzip -p XivCircleStudio-0.4.7.0.zip images/icon.png | cmp - images/icon.png
+          python3 -I -B xivcircle-hybrid.pyz test
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git rm --cached xivcircle-hybrid.pyz XivCircleStudio-0.4.7.0.zip XivCircleStudio-0.4.7.0-source.zip
+          git add README.md build.ps1 up src core server test*.cs repo.json
+          git commit -m 'Add hybrid WebSocket sync, early start, titles, transparency and episode skipping' -m 'Co-authored-by: Codex <noreply@openai.com>'
+          git push origin HEAD:refs/tags/v0.4.7.0
+          gh release create v0.4.7.0 XivCircleStudio-0.4.7.0.zip XivCircleStudio-0.4.7.0-source.zip xivcircle-hybrid.pyz --verify-tag --title 'XivCircle Studio 0.4.7.0' --notes '新增 WebSocket 同步与 HTTP 自动回退、提前播放、按观看范围等待。支持待播标题、浮窗透明度及空队列手动切换合集下一集。旧服可继续使用 HTTP。0.4.6 服务端可用 xivcircle-hybrid.pyz 升级，代理设置见 server/README.md。已通过本地测试，未验证游戏内和公网 WebSocket。'
+          git push origin HEAD:main
