@@ -275,34 +275,10 @@ namespace XivMediaPlayer.Windows
             }
             ImGui.TextWrapped("用于网页解析和同看 Iwara 单文件播放。支持 Clash 系统 HTTP 代理，关闭后沿用原有网络设置。");
 
-            bool sabrProxy = _plugin.Config.EnableSabrProxy;
-            if (ImGui.Checkbox(Localize("YouTube SABR mode (recommended for videos)"), ref sabrProxy))
-            {
-                _plugin.Config.EnableSabrProxy = sabrProxy;
-                if (_plugin.YtDlpManager != null)
-                {
-                    _plugin.YtDlpManager.EnableSabrProxy = sabrProxy;
-                    if (sabrProxy)
-                    {
-                        _ = Task.Run(async () => await _plugin.YtDlpManager.EnsureAvailableAsync());
-                    }
-                }
-                _plugin.Config.Save();
-            }
-            ImGui.TextWrapped("点播会先在本地缓冲以便拖动进度。部分 YouTube 视频需要登录。");
-
-            DrawYouTubeHelperSection();
-
             ImGui.Spacing();
             ImGui.TextColored(new Vector4(0.5f, 0.5f, 0.5f, 1f),
               Localize("yt-dlp is automatically downloaded and updated."));
 
-            if (_plugin.YtDlpManager != null && !_plugin.YtDlpManager.HasCookiesFile)
-            {
-                ImGui.Spacing();
-                ImGui.TextColored(new Vector4(1f, 0.3f, 0.3f, 1f), Localize("Warning: No cookies.txt found!"));
-                ImGui.TextWrapped("如需登录 YouTube，请把自己的 cookies.txt 放在下方依赖目录。请勿分享此文件。");
-            }
             var tools = _plugin.YtDlpManager;
             if (tools != null)
             {
@@ -313,6 +289,35 @@ namespace XivMediaPlayer.Windows
                     _ = Task.Run(async () => await tools.EnsureAvailableAsync());
                 else if (tools.IsAvailable()) ImGui.TextDisabled("yt-dlp 已就绪");
             }
+            ImGui.Spacing();
+            if(ImGui.CollapsingHeader(Localize("YouTube helper")))
+            {
+                bool sabrProxy = _plugin.Config.EnableSabrProxy;
+                if (ImGui.Checkbox(Localize("YouTube SABR mode (recommended for videos)"), ref sabrProxy))
+                {
+                    _plugin.Config.EnableSabrProxy = sabrProxy;
+                    if (_plugin.YtDlpManager != null)
+                    {
+                        _plugin.YtDlpManager.EnableSabrProxy = sabrProxy;
+                        if (sabrProxy)
+                        {
+                            _ = Task.Run(async () => await _plugin.YtDlpManager.EnsureAvailableAsync());
+                        }
+                    }
+                    _plugin.Config.Save();
+                }
+                ImGui.TextWrapped("点播会先在本地缓冲以便拖动进度。部分 YouTube 视频需要登录。");
+
+                DrawYouTubeHelperSection();
+                if (_plugin.YtDlpManager != null && !_plugin.YtDlpManager.HasCookiesFile)
+                {
+                    ImGui.Spacing();
+                    ImGui.TextColored(new Vector4(1f, 0.3f, 0.3f, 1f), Localize("Warning: No cookies.txt found!"));
+                    ImGui.TextWrapped("如需登录 YouTube，请把自己的 cookies.txt 放在上方依赖目录。请勿分享此文件。");
+                }
+            }
+            ImGui.Spacing();
+            if(ImGui.CollapsingHeader("B站辅助工具"))_plugin.Circle?.DrawBiliTools();
         }
 
         private void DrawYouTubeHelperSection()
@@ -323,7 +328,7 @@ namespace XivMediaPlayer.Windows
             }
 
             ImGui.Spacing();
-            ImGui.TextColored(new Vector4(0.7f, 0.9f, 1.0f, 1.0f), Localize("YouTube helper"));
+
             ImGui.Separator();
 
             var yt = _plugin.YtDlpManager;
@@ -403,8 +408,8 @@ namespace XivMediaPlayer.Windows
             ImGui.TextColored(new Vector4(0.7f, 0.9f, 1.0f, 1.0f), Localize("Server Sync"));
             ImGui.Separator();
 
-            ImGui.TextUnformatted(_plugin.Config.ServerUrl=="" ? "未连接" : _plugin.Config.ServerUrl);
-            if(ImGui.Button("打开连接与同看控制台")) _plugin.Circle.Show();
+            _plugin.Circle?.DrawServerAddress();
+            if(ImGui.Button("打开同看控制台")) _plugin.Circle.Show();
         }
 
         private void DrawAboutSection()

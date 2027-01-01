@@ -12,6 +12,15 @@ $extra+=@($libs|ForEach-Object {"/r:$($_.FullName)"})
 $extra+=@('System.Windows.Forms','System.Windows.Forms.Primitives','System.Drawing.Common','Microsoft.Win32.SystemEvents','System.Private.Windows.Core','System.Private.Windows.GdiPlus'|ForEach-Object {"/r:$desk\$_.dll"})
 $all=@(Get-ChildItem up -Recurse -Filter '*.cs'|Where-Object Name -notin @('ControllerService.cs','EmulationClient.cs','DiscordAuthClient.cs','WatchPartyWindow.cs','script.cs','Scratch.cs') |ForEach-Object FullName)
 New-Item -Force -Type Directory bin/worker|Out-Null
+$qr=Join-Path $PSScriptRoot 'bin\QRCoder.nupkg'
+if(!(Test-Path $qr)){Invoke-WebRequest -UseBasicParsing https://api.nuget.org/v3-flatcontainer/qrcoder/1.6.0/qrcoder.1.6.0.nupkg -OutFile $qr}
+if((Get-FileHash $qr).Hash -ne 'D84BFFE9DECF1FA2B8755610407959F998209029C3B6B95A1B282CEB9983A36F'){throw 'Invalid QRCoder package'}
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$archive=[IO.Compression.ZipFile]::OpenRead($qr)
+try{[IO.Compression.ZipFileExtensions]::ExtractToFile($archive.GetEntry('lib/net6.0/QRCoder.dll'),(Join-Path $PSScriptRoot 'bin\QRCoder.dll'),$true)}finally{$archive.Dispose()}
+Copy-Item QRCoder-LICENSE.txt bin/
+$extra+="/r:bin/QRCoder.dll"
+$extra+="/r:$desk\System.Security.Cryptography.ProtectedData.dll"
 dotnet $Compiler /nologo /unsafe /optimize /platform:x64 /target:exe /out:bin/worker/CirclePlayer.dll $refs src/Player.cs src/IwaraInput.cs core/YtDlp/MediaProxy.cs
 if($LASTEXITCODE){throw 'Player build failed'}
 $cef="$env:APPDATA\XIVLauncherCN\pluginConfigs\XivMediaPlayer\Dependencies\cef"

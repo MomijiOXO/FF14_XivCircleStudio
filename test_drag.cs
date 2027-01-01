@@ -39,16 +39,24 @@ var settings=asm.GetType("XivCircle.Settings");
 var cfg=Activator.CreateInstance(settings);
 var restore=asm.GetType("XivCircle.Controller").GetMethod("ResumeAddress",flags);
 string Address()=>(string)restore.Invoke(null,new[]{cfg});
-if(Address()!="")throw new Exception("default");
+var endpoint=asm.GetType("XivCircle.ServerEndpoint");
+var builtIn=(string)endpoint.GetField("Default",flags).GetRawConstantValue();
+string Display(string value)=>(string)endpoint.GetMethod("Display",flags).Invoke(null,new object[]{value});
 var server=settings.GetProperty("Server");
 var mode=settings.GetProperty("ResumeMode");
-server.SetValue(cfg,"http://localhost:1234/");
-if(Address()!="http://localhost:1234")throw new Exception("legacy");
-mode.SetValue(cfg,"off");
-if(Address()!="")throw new Exception("disconnect");
-mode.SetValue(cfg,"classic");
-if(Address()!="http://localhost:1234")throw new Exception("classic");
-foreach(var bad in new[]{"","file:///abc","https://user@example.org","http://localhost/a?x=1"}){
- server.SetValue(cfg,bad);if(Address()!="")throw new Exception("invalid server");
+if(Address()!=builtIn||!builtIn.StartsWith("https://")||Display(builtIn+"/")!=""||Display("")!="")throw new Exception("default");
+foreach(var legacy in new[]{"circle","off","classic"}){
+ mode.SetValue(cfg,legacy);
+ server.SetValue(cfg,"http://localhost:1234/");
+ if(Address()!="http://localhost:1234")throw new Exception("legacy custom");
+ server.SetValue(cfg,"  ");
+ if(Address()!=builtIn)throw new Exception("clear");
 }
-Console.WriteLine("PASS video controls and connection restore");
+foreach(var host in new[]{"127.0.0.1:17826","example.org","[::1]:8443"}){
+ server.SetValue(cfg,host);
+ if(Address()!="https://"+host||Display(host)!=Address())throw new Exception("normalize");
+}
+foreach(var bad in new[]{"file:///abc","https://user@example.org","http://localhost/a?x=1","host:99999","host:0","https://","host#test","two hosts"}){
+ server.SetValue(cfg,bad);if(Address()!="")throw new Exception("invalid server "+bad);
+}
+Console.WriteLine("PASS controls, hidden default, custom servers, migration, reset and invalid input");

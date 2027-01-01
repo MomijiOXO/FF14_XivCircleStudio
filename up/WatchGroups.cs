@@ -299,7 +299,7 @@ public partial class Controller {
         bool visible=ImGui.Begin("小组###circleGroups",ref groupOpen);
         try{
             if(!visible)return;
-            if(!Connected){ImGui.TextWrapped("请在同看控制台点击「连接同看」。");return;}
+            if(!Connected){ImGui.TextWrapped("请在播放器设置 → 高级 → 服务器同步中检查地址。");return;}
             if(!Secure){ImGui.TextWrapped("小组需要 HTTPS 或本机回环地址。");return;}
             GroupPanel();
         }finally{ImGui.End();}

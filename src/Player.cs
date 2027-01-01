@@ -13,7 +13,8 @@ using System.Text;
 using System.Runtime.CompilerServices;
 unsafe class Player {
  const string V="libvlc";
- const int W=960,H=540,Size=W*H*4;
+ static int W=960,H=540;
+ static int Size=>W*H*4;
  [DllImport(V)] static extern nint libvlc_new(int count,nint args);
  [DllImport(V)] static extern nint libvlc_media_new_location(nint instance,[MarshalAs(UnmanagedType.LPUTF8Str)]string url);
  [DllImport(V)] static extern void libvlc_media_add_option(nint media,[MarshalAs(UnmanagedType.LPUTF8Str)]string option);
@@ -39,11 +40,17 @@ unsafe class Player {
  static uint Format(nint* opaque,byte* chroma,uint* width,uint* height,uint* pitch,uint* lines){
    if(*width==0||*height==0)return 0;
    bool portrait=*width<*height;
-   double scale=Math.Min((portrait?H:W)/(double)*width,(portrait?W:H)/(double)*height);
-   int w=Math.Clamp((int)Math.Round(*width*scale/2)*2,2,portrait?H:W);
-   int h=Math.Clamp((int)Math.Round(*height*scale/2)*2,2,portrait?W:H);
+   int wide=(int)Math.Max(*width,*height),shortSide=(int)Math.Min(*width,*height);
+   // Some VLC decoders include up to 31 rows of vertical padding.
+   int visible=wide*9/16;
+   if(wide is 640 or 960 or 1280 or 1920 or 2560 or 3840 && shortSide>=visible && shortSide-visible<=31)
+       shortSide=visible;
+   int sourceW=portrait?shortSide:wide,sourceH=portrait?wide:shortSide;
+   double scale=Math.Min(1,Math.Min((portrait?H:W)/(double)sourceW,(portrait?W:H)/(double)sourceH));
+   int w=Math.Clamp((int)Math.Round(sourceW*scale/2)*2,2,portrait?H:W);
+   int h=Math.Clamp((int)Math.Round(sourceH*scale/2)*2,2,portrait?W:H);
    // Codec alignment often reports 1920x1088 for a visible 1920x1080 frame.
-   if(Math.Abs(w-(portrait?H:W))<=10 && Math.Abs(h-(portrait?W:H))<=10){
+   if(Math.Abs(w-(portrait?H:W))<=W/80 && Math.Abs(h-(portrait?W:H))<=W/80){
       w=portrait?H:W;h=portrait?W:H;
    }
    chroma[0]=(byte)'R';chroma[1]=(byte)'V';chroma[2]=(byte)'3';chroma[3]=(byte)'2';
@@ -110,10 +117,12 @@ unsafe class Player {
     live|=resolvedLive;
     if(live&&new Uri(urls[0]).Scheme is not ("http" or "https"))throw new Exception("scheme");
     Console.WriteLine("stage buffer");
+    if(args.Length>4&&int.TryParse(args[4],out int height)&&height is 720 or 1080){H=height;W=H*16/9;}
     using var map=MemoryMappedFile.OpenExisting(args[0]);
     using var view=map.CreateViewAccessor();
     byte* basePtr=null;view.SafeMemoryMappedViewHandle.AcquirePointer(ref basePtr);shared=basePtr;
-    frame=(byte*)NativeMemory.AlignedAlloc(Size+W*4*32,64);
+    frame=(byte*)NativeMemory.AlignedAlloc((nuint)((W+8)*(H+32)*4),64);
+    if(frame==null)throw new OutOfMemoryException();
     var dll=NativeLibrary.Load(Path.Combine(args[1],"libvlc.dll"));
     NativeLibrary.SetDllImportResolver(typeof(Player).Assembly,(name,asm,path)=>name==V?dll:0);
     using var iwara=OpenIwara(url,urls,args.Length>3 && args[3]=="system");

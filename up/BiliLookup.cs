@@ -118,8 +118,8 @@ internal sealed class BiliLookup {
         if(doc.RootElement.GetProperty("code").GetInt32()!=0)return default;
         return doc.RootElement.GetProperty("data").Clone();
     }
-    static string Query(Key key)=>key.Id.StartsWith("BV")?"bvid="+key.Id:"aid="+key.Id[2..];
-    static async Task<JsonElement> Info(Key key,CancellationToken token){
+    internal static string Query(Key key)=>key.Id.StartsWith("BV")?"bvid="+key.Id:"aid="+key.Id[2..];
+    internal static async Task<JsonElement> Info(Key key,CancellationToken token){
         var info=await Data(key,"web-interface/view?"+Query(key),token).ConfigureAwait(false);
         try{
             var episode=Describe(info,key.Page);
@@ -129,6 +129,15 @@ internal sealed class BiliLookup {
             }
         }catch(InvalidOperationException){} // Optional collection metadata must not break playback.
         return info;
+    }
+    internal static async Task<byte[]> Comments(Key key,CancellationToken token){
+        var info=await Info(key,token).ConfigureAwait(false);
+        long cid=info.GetProperty("pages")[key.Page-1].GetProperty("cid").GetInt64();
+        if(cid<=0)throw new System.IO.InvalidDataException();
+        var client=(key.SystemProxy?system:direct).Value;
+        using var response=await client.GetAsync($"https://comment.bilibili.com/{cid}.xml",token).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadAsByteArrayAsync(token).ConfigureAwait(false);
     }
     internal static async Task<Episode> ReadEpisode(Key key){
         try{

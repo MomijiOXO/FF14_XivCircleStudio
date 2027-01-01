@@ -192,7 +192,7 @@ namespace XivMediaPlayer.Windows {
       if (_plugin.Drafts.Contains(currentId)) {
         if (saving) ImGui.TextDisabled("正在同步新屏幕…");
         else if (string.IsNullOrWhiteSpace(_plugin.Config.ServerUrl))
-          ImGui.TextWrapped("当前仅本地显示。请先连接同看，再创建共享屏幕。");
+          ImGui.TextWrapped("请先在播放器设置 → 高级 → 服务器同步中检查地址，再创建共享屏幕。");
         else {
           ImGui.TextWrapped("新屏幕尚未同步，已保留在本地。请检查连接或屏幕数量。");
           if (!ReadOnlyScreen && ImGui.Button("重试同步")) _plugin.FlushPlacementServerSync();
