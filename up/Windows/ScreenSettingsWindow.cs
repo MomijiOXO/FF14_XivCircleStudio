@@ -62,20 +62,40 @@ namespace XivMediaPlayer.Windows {
         _snapHint=saving?"请等待屏幕同步完成。":"将鼠标移出界面并指向场景表面。";
         return;
       }
-      var hit=_plugin.SnapCursorHit(local/viewport.Size,
-          _gameGui.ScreenToWorld(mouse,out var point,80f)?point:null);
-      if (SnapSurface.Place(hit,_plugin.SnapCamera) is not {} target) {
+      Vector3? Sample(Vector2 pixel) {
+        var uv=(pixel-viewport.Pos)/viewport.Size;
+        if(uv.X<0 || uv.X>=1 || uv.Y<0 || uv.Y>=1)return null;
+        return _plugin.SnapCursorHit(uv,_gameGui.ScreenToWorld(pixel,out var p,80f)?p:null);
+      }
+      if (Sample(mouse) is not {} hit || _plugin.SnapCamera is not {} camera ||
+          !SnapSurface.ValidHit(hit,camera)) {
         _snap=default;
         _snapHint="未找到场景表面，请指向 80 米内的物体。";
         return;
       }
-      bool ready=_snap.Confirm(id,mouse,target,Environment.TickCount64);
+      bool ready=_snap.Confirm(id,mouse,hit,Environment.TickCount64);
+      Vector3 target=default,angles=default;
+      if(ready){
+        float step=4*Math.Clamp(MathF.Round(viewport.Size.Y*.02f/Vector3.Distance(hit,camera)),2,12);
+        ReadOnlySpan<Vector2> offsets=stackalloc Vector2[]{
+          new(1,0),new(1,1),new(0,1),new(-1,1),new(-1,0),new(-1,-1),new(0,-1),new(1,-1)};
+        Span<Vector3?> ring=stackalloc Vector3?[8];
+        for(int i=0;i<8;i++)ring[i]=Sample(mouse+offsets[i]*step);
+        if(!SnapSurface.Align(hit,camera,ring,_transform.Scale,out target,out angles)){
+          _snap=default;
+          _snapHint="无法确定表面朝向，请指向较平整的位置。";
+          draw.AddCircle(mouse,10f,0xff4040ffu,24,2f);
+          return;
+        }
+      }
       uint color=ready?0xff80ff80u:0xff40caffu;
       draw.AddCircle(mouse,10f,color,24,2f);
       draw.AddText(mouse+new Vector2(14,-10),color,ready?"已放置":"放置中心");
       _snapHint=ready?"已放置，松开组合键后可重新定位。":"保持鼠标和镜头稳定即可放置。";
       if (!ready)return;
       _transform.Position=_position=target;
+      _transform.RotationDegrees=angles;
+      _rotation=new Vector2(angles.Y,angles.X);
       _onSave?.Invoke();
     }
 
@@ -492,7 +512,7 @@ namespace XivMediaPlayer.Windows {
 
       ImGui.Spacing();
       ImGui.TextColored(new Vector4(0.7f, 1f, 0.7f, 1f), Localize("Quick Snap:"));
-      ImGui.TextWrapped("按住 Ctrl + Shift 指向场景表面，停留至标记变绿即可放置屏幕中心。保留当前角度和大小，松开再按可重新定位。");
+      ImGui.TextWrapped("按住 Ctrl + Shift 指向平整表面，标记变绿时屏幕会自动贴合表面朝向，保持原有大小。松开再按可重新定位。");
       if (_snapHint!="") ImGui.TextWrapped(_snapHint);
       ImGui.Spacing();
 
