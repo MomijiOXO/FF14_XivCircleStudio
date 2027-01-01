@@ -1,0 +1,36 @@
+name: Release Studio 0.4.8.9
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-0489.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'MomijiOXO/FF14_XivCircleStudio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and import 0.4.8.9
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha256sum -c <<'CHECK'
+          e56019eb3d3a2b0cfd01f9c03dda49b1d78d672874b19d01f00904c52a69d666  XivCircleStudio-0.4.8.9-source.zip
+          34ba9831cf8c7c69384ab3aee848c4b582dabd03f9bee03d92773af037b919b1  XivCircleStudio-0.4.8.9.zip
+          1fe2b64bc38844c1ea3421319791aa414508ed150b40fef23c3f26190bfca4e4  xivcircle-hybrid.pyz
+          CHECK
+          unzip -oq XivCircleStudio-0.4.8.9-source.zip
+          unzip -p XivCircleStudio-0.4.8.9.zip XivCircleStudio.json | jq -e --slurpfile feed repo.json '.AssemblyVersion=="0.4.8.9" and .AssemblyVersion==$feed[0][0].AssemblyVersion and .IconUrl!=null and .IconUrl==$feed[0][0].IconUrl'
+          unzip -p XivCircleStudio-0.4.8.9.zip images/icon.png | cmp - images/icon.png
+          python3 -I -B xivcircle-hybrid.pyz test
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git rm --cached xivcircle-hybrid.pyz XivCircleStudio-0.4.8.9.zip XivCircleStudio-0.4.8.9-source.zip
+          git add QRCoder-LICENSE.txt test_render_hd.py README.md build.ps1 up src core server test*.cs repo.json
+          git commit -m 'Pass through world screens and handles during cursor placement' -m 'Co-authored-by: Codex <noreply@openai.com>'
+          git push origin HEAD:refs/tags/v0.4.8.9
+          gh release create v0.4.8.9 XivCircleStudio-0.4.8.9.zip XivCircleStudio-0.4.8.9-source.zip xivcircle-hybrid.pyz --verify-tag --title 'XivCircle Studio 0.4.8.9' --notes '在屏幕设置中按住 Ctrl + Shift，鼠标可穿透已有世界屏幕和拖动手柄，直接指向画面背后的表面微调位置。保留自动贴合功能。松开组合键后恢复正常交互。已通过模拟测试，尚未在游戏内实测。无需升级服务器。'
+          git push origin HEAD:main
