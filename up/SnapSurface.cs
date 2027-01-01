@@ -6,30 +6,33 @@ internal static class SnapSurface {
     internal delegate float? Cast(Vector3 start,Vector3 direction,float length);
     internal delegate float Mesh(Vector3 center,Vector3 right,Vector3 front,Vector2 size,float reach);
 
-    // A placement is computed once, in the furniture's local frame. Never follow the camera.
+    internal static bool OnFurniture(Vector3 anchor,float yaw,Vector3 point){
+        var d=point-anchor;
+        float sin=MathF.Sin(yaw),cos=MathF.Cos(yaw);
+        float lateral=Math.Abs(d.X*cos-d.Z*sin), inward=d.X*sin+d.Z*cos;
+        return d.Y>=-.25f && ((d.Y<=2.5f && lateral*lateral+inward*inward<=1.44f)
+            || (d.Y<=4.5f && lateral<=2.4f && Math.Abs(inward)<=.65f));
+    }
+
     internal static Vector3 Place(Vector3 anchor,float yaw,Vector2 size,Vector3? eye,
         Vector3? pointer,Cast cast,Mesh mesh){
         if(!float.IsFinite(size.LengthSquared())||size.X<=0||size.Y<=0)return anchor;
         var right=new Vector3(MathF.Cos(yaw),0,-MathF.Sin(yaw));
         var front=new Vector3(right.Z,0,-right.X);
-        float cameraDepth=eye is {} e ? Vector3.Dot(e-anchor,front) : 10f;
+        bool aimed=pointer.HasValue && OnFurniture(anchor,yaw,pointer.Value);
+        var center=aimed?pointer.Value:anchor;
+        float cameraDepth=eye is {} e ? Vector3.Dot(e-center,front) : 10f;
         if(cameraDepth<0)front=-front;
         float reach=Math.Clamp(Math.Max(size.X,size.Y)*.65f,1.5f,3f);
         if(Math.Abs(cameraDepth)>.4f) reach=Math.Min(reach,Math.Abs(cameraDepth)-.2f);
         float gap=Math.Clamp(size.Length()*.012f,.025f,.08f);
-        var center=anchor;
         // Floor-standing objects often have their origin at ground level.
         float half=size.Y*.5f;
-        if(cast(anchor+Vector3.UnitY*.1f,-Vector3.UnitY,half+.13f) is float down &&
+        if(!aimed && cast(anchor+Vector3.UnitY*.1f,-Vector3.UnitY,half+.13f) is float down &&
            down>=0 && down<=half+.13f)
             center.Y+=Math.Max(0,half+.13f-down);
 
-        float depth=-1;
-        if(pointer is {} p && Math.Abs(p.Y-center.Y)<=half+.05f &&
-           Math.Abs(Vector3.Dot(p-center,right))<=size.X*.5f+.05f){
-            float d=Vector3.Dot(p-center,front);
-            if(d>=0 && d<=reach)depth=d;
-        }
+        float depth=aimed?0:-1;
         // Even interval counts include the center and all four corners.
         int nx=2*Math.Clamp((int)Math.Ceiling(size.X/.5f),2,8);
         int ny=2*Math.Clamp((int)Math.Ceiling(size.Y/.5f),2,6);
@@ -46,7 +49,11 @@ internal static class SnapSurface {
             if(visible>=0 && visible<=reach)depth=Math.Max(depth,visible);
         }
         if(depth<0)depth=Math.Clamp(size.Length()*.1f,.15f,.65f);
-        return center+front*(Math.Min(depth,reach)+gap);
+        float offset=Math.Min(depth,reach)+gap;
+        // Keep the projected center on the cursor even at oblique angles.
+        if(aimed && eye is {} camera && Math.Abs(cameraDepth)>.001f)
+            return Vector3.Lerp(center,camera,Math.Min(offset/Math.Abs(cameraDepth),.95f));
+        return center+front*offset;
     }
 
     // Include visible details missing from collision meshes. Use the existing CPU

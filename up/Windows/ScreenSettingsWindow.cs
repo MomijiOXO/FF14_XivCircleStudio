@@ -36,10 +36,13 @@ namespace XivMediaPlayer.Windows {
     private long _candidateSince, _nextPick;
     private Vector3 _candidatePosition;
     private Vector3? _candidateHit;
+    private Vector2 _candidateMouse;
+    private string _snappedScreen;
     private float _candidateYaw;
     private string _candidateScreen;
 
     public override void OnClose() {
+      _snappedScreen=null;
       _snap=default; _candidate=0; _nextPick=0;
       base.OnClose();
     }
@@ -47,6 +50,13 @@ namespace XivMediaPlayer.Windows {
     private unsafe void DrawQuickSnap(string id, bool saving) {
       _snapHint = "";
       bool held = _plugin.SnapKeysHeld;
+      if (!held || !_enabled || !Can(8) || _snappedScreen!=id) _snappedScreen=null;
+      if (_snappedScreen!=null) {
+        _snapHint="已吸附，松开组合键后可重新定位。";
+        if (_gameGui.WorldToScreen(_position,out var locked))
+          ImGui.GetForegroundDrawList().AddCircle(locked,10f,0xff80ff80u,24,2f);
+        return;
+      }
       if (!held || !_enabled || saving || !Can(8) || string.IsNullOrEmpty(id)) {
         _snap=default;
         _candidate=0;
@@ -68,8 +78,16 @@ namespace XivMediaPlayer.Windows {
         var selected=room->TargetedHousingObject;
         var obj=hover!=null ? hover : selected;
         _snapHint=obj==null ? "等待指向或选中家具…" : "已识别布置模式下的家具。";
-        if (_snap.Update(true,id,(nint)hover,(nint)selected))
-          ApplySnap(obj->Position,obj->Rotation);
+        if (_snap.Update(true,id,(nint)hover,(nint)selected)) {
+          Vector3? hit=null;
+          if(hover!=null && !ImGui.GetIO().WantCaptureMouse){
+            var cursor=ImGui.GetMousePos();
+            var view=ImGui.GetMainViewport();
+            hit=_plugin.SnapCursorHit((cursor-view.Pos)/view.Size,
+                _gameGui.ScreenToWorld(cursor,out var world,80f)?world:null);
+          }
+          ApplySnap(obj->Position,obj->Rotation,hit);
+        }
         return;
       }
 
@@ -86,7 +104,8 @@ namespace XivMediaPlayer.Windows {
       // Recheck the cursor on the first frame eligible for snapping.
       bool confirm=_candidate!=0 && QuickSnap.Ready(now,_candidateSince)
           && !QuickSnap.Ready(_nextPick-50,_candidateSince);
-      if (now>=_nextPick || _candidateScreen!=id || confirm) {
+      bool moved=Vector2.DistanceSquared(mouse,_candidateMouse)>36;
+      if (now>=_nextPick || _candidateScreen!=id || confirm || moved) {
         _nextPick=now+50;
         Vector3? hit=_gameGui.ScreenToWorld(mouse,out var point,80f) ? point : null;
         hit=_plugin.SnapCursorHit(local/viewport.Size,hit);
@@ -99,14 +118,17 @@ namespace XivMediaPlayer.Windows {
           Vector3 pos=item.Position;
           if (!float.IsFinite(pos.LengthSquared()))continue;
           bool inView=_gameGui.WorldToScreen(pos,out var pixel);
-          if (!inView && hit==null)continue;
+          if (hit is not {} target || !SnapSurface.OnFurniture(pos,item.Rotation,target))continue;
           float score=QuickSnap.Score(pos,hit,inView?Vector2.Distance(pixel,mouse):float.PositiveInfinity,
               _plugin.SnapCamera,item.Rotation);
           if (!(score<best))continue;
           best=score; pick=i+1;
           _candidatePosition=pos; _candidateYaw=item.Rotation; _candidateHit=hit;
         }
-        if (_candidate!=pick || _candidateScreen!=id) _candidateSince=now;
+        if (_candidate!=pick || _candidateScreen!=id || moved) {
+          _candidateSince=now;
+          _candidateMouse=mouse;
+        }
         _candidateScreen=id;
         _candidate=pick;
       }
@@ -115,16 +137,17 @@ namespace XivMediaPlayer.Windows {
         return;
       }
       bool ready=QuickSnap.Ready(now,_candidateSince);
-      if (_gameGui.WorldToScreen(_candidatePosition,out var marker) ||
-          (_candidateHit is {} surface && _gameGui.WorldToScreen(surface,out marker))) {
+      if (_candidateHit is {} surface && _gameGui.WorldToScreen(surface,out var marker)) {
         var draw=ImGui.GetForegroundDrawList();
         uint color=ready ? 0xff80ff80u : 0xff40caffu;
         draw.AddCircle(marker,10f,color,24,2f);
         draw.AddText(marker+new Vector2(14,-10),color,ready?"已吸附":"吸附目标");
       }
       _snapHint=ready ? "已吸附，松开组合键结束。" : "保持指向标记的家具即可吸附。";
-      if (ready && _snap.Update(true,id,_candidate,0))
+      if (ready && _snap.Update(true,id,_candidate,0)) {
+        _snappedScreen=id;
         ApplySnap(_candidatePosition,_candidateYaw,_candidateHit);
+      }
     }
 
     private static float? SurfaceDistance(Vector3 start,Vector3 direction,float length) {
@@ -555,7 +578,7 @@ namespace XivMediaPlayer.Windows {
 
       ImGui.Spacing();
       ImGui.TextColored(new Vector4(0.7f, 1f, 0.7f, 1f), Localize("Quick Snap:"));
-      ImGui.TextWrapped("室内按住 Ctrl + Shift，指向家具并停留至标记变绿。按当前屏幕大小避开家具凸起。调整大小后可松开再按，重新计算距离。");
+      ImGui.TextWrapped("室内按住 Ctrl + Shift，鼠标停留至标记变绿，屏幕中心对准指向的家具表面。松开再按可重新定位。");
       if (_snapHint!="") ImGui.TextWrapped(_snapHint);
       ImGui.Spacing();
 

@@ -38,6 +38,18 @@ var atCursor=SnapSurface.Place(origin,0,new(2,1),eye,new Vector3(0,1,-.7f),Case,
 Check(atCursor.Z<-.7f,"mouse surface");
 var outside=SnapSurface.Place(origin,0,new(2,1),eye,new Vector3(2,1,-1),Case,null);
 Check(outside==small,"outside furniture");
+var high=new Vector3(1.85f,3.6f,-.32f);
+var top=SnapSurface.Place(Vector3.Zero,0,new(1,.6f),eye,high,
+    (s,d,l)=>d.Y<-.5f?.1f:null,null);
+Check(top.Z<high.Z && top.Y>3.5f && Vector3.Cross(top-eye,high-eye).Length()<.001f,"center at shelf edge along cursor ray");
+var low=new Vector3(-.3f,.25f,-.3f);
+var bottom=SnapSurface.Place(Vector3.Zero,0,new(3,2),eye,low,
+    (s,d,l)=>d.Y<-.5f?.1f:null,null);
+Check(bottom.Y<.3f && Vector3.Cross(bottom-eye,low-eye).Length()<.001f,"low cursor overrides floor lift");
+var pivot=new Vector3(.3f,2,1.7f);
+var angle=SnapSurface.Place(Vector3.Zero,MathF.PI/2,new(1,1),new Vector3(6,2,1.7f),pivot,
+    (s,d,l)=>s.Z>2 && d.X<-.9f?s.X-.6f:null,null);
+Check(angle.X>.6f && angle.Y==2 && angle.Z==1.7f,"sample protrusions around rotated cursor");
 var near=SnapSurface.Place(origin,0,new(3,2),new Vector3(0,1,-.6f),null,
     (s,d,l)=>null,null);
 Check(near.Z>-.6f,"avoid passing camera");
