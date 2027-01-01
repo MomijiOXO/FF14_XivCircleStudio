@@ -30,7 +30,101 @@ namespace XivMediaPlayer.Windows {
     private Vector2 _rotation; // yaw, pitch
     private Vector2 _scale;
     private bool _enabled;
-    private bool _wasShiftPressed;
+    private QuickSnap _snap;
+    private string _snapHint = "";
+    private int _candidate;
+    private long _candidateSince, _nextPick;
+    private Vector3 _candidatePosition;
+    private float _candidateYaw;
+    private string _candidateScreen;
+
+    public override void OnClose() {
+      _snap=default; _candidate=0; _nextPick=0;
+      base.OnClose();
+    }
+
+    private unsafe void DrawQuickSnap(string id, bool saving) {
+      _snapHint = "";
+      bool held = _plugin.SnapKeysHeld;
+      if (!held || !_enabled || saving || !Can(8) || string.IsNullOrEmpty(id)) {
+        _snap=default;
+        _candidate=0;
+        _nextPick=0;
+        if(held) _snapHint = saving ? "请等待屏幕同步完成。" : "请先选择已启用且有移动权限的屏幕。";
+        return;
+      }
+      var hm = FFXIVClientStructs.FFXIV.Client.Game.HousingManager.Instance();
+      var room = hm == null ? null : hm->IndoorTerritory;
+      if (room == null) {
+        _snapHint="快速吸附仅支持房屋室内。";
+        _snap=default; _candidate=0; _nextPick=0;
+        return;
+      }
+
+      if (_plugin.IsHousingMenuOpen) {
+        _candidate=0; _nextPick=0;
+        var hover=room->HoveredHousingObject;
+        var selected=room->TargetedHousingObject;
+        var obj=hover!=null ? hover : selected;
+        _snapHint=obj==null ? "等待指向或选中家具…" : "已识别布置模式下的家具。";
+        if (_snap.Update(true,id,(nint)hover,(nint)selected))
+          ApplySnap(obj->Position,obj->Rotation);
+        return;
+      }
+
+      var mouse=ImGui.GetMousePos();
+      var viewport=ImGui.GetMainViewport();
+      var local=mouse-viewport.Pos;
+      if (ImGui.GetIO().WantCaptureMouse || !(local.X>=0 && local.Y>=0 &&
+          local.X<viewport.Size.X && local.Y<viewport.Size.Y)) {
+        _candidate=0; _nextPick=0;
+        _snapHint="将鼠标移出界面并指向室内家具。";
+        return;
+      }
+      long now=Environment.TickCount64;
+      if (now>=_nextPick || _candidateScreen!=id) {
+        _nextPick=now+50;
+        Vector3? hit=_gameGui.ScreenToWorld(mouse,out var point,80f) ? point : null;
+        var items=room->FurnitureManager.FurnitureMemory;
+        float best=float.PositiveInfinity;
+        int pick=0;
+        for (int i=0;i<items.Length;i++) {
+          ref var item=ref items[i];
+          if (item.Id==0 || !float.IsFinite(item.Rotation))continue;
+          Vector3 pos=item.Position;
+          if (!float.IsFinite(pos.LengthSquared()) || !_gameGui.WorldToScreen(pos,out var pixel))continue;
+          float score=QuickSnap.Score(pos,hit,Vector2.Distance(pixel,mouse),_plugin.SnapCamera);
+          if (!(score<best))continue;
+          best=score; pick=i+1;
+          _candidatePosition=pos; _candidateYaw=item.Rotation;
+        }
+        if (_candidate!=pick || _candidateScreen!=id) _candidateSince=now;
+        _candidateScreen=id;
+        _candidate=pick;
+      }
+      if (_candidate==0) {
+        _snapHint="未找到家具，请指向家具底部或切换至布置模式。";
+        return;
+      }
+      bool ready=QuickSnap.Ready(now,_candidateSince);
+      if (_gameGui.WorldToScreen(_candidatePosition,out var marker)) {
+        var draw=ImGui.GetForegroundDrawList();
+        uint color=ready ? 0xff80ff80u : 0xff40caffu;
+        draw.AddCircle(marker,10f,color,24,2f);
+        draw.AddText(marker+new Vector2(14,-10),color,ready?"已吸附":"吸附目标");
+      }
+      _snapHint=ready ? "已吸附，松开组合键结束。" : "保持指向标记的家具即可吸附。";
+      if (ready && _snap.Update(true,id,_candidate,0))
+        ApplySnap(_candidatePosition,_candidateYaw);
+    }
+
+    private void ApplySnap(Vector3 position,float radians) {
+      _transform.Position=_position=position;
+      _rotation=new Vector2(radians*(180f/MathF.PI),0f);
+      _transform.RotationDegrees=new Vector3(0f,_rotation.X,0f);
+      _onSave?.Invoke();
+    }
+
     private int _aspectRatio = 0; // 0 = 16:9, 1 = 4:3
     
     private float _opacity = 1.0f;
@@ -138,6 +232,7 @@ namespace XivMediaPlayer.Windows {
       WindowName = Localize("同看 · 屏幕设置###XivCircleScreenSettingsWindow");
       string locKey = _plugin.LocationKey;
       if (_plugin.Shared && _plugin.Circle.Transferring) {
+          _snap=default; _candidate=0; _nextPick=0;
           ImGui.TextDisabled("正在更新屏幕归属…");
           return;
       }
@@ -225,27 +320,7 @@ namespace XivMediaPlayer.Windows {
         return;
       }
 
-      // Ctrl+Shift quick-snap logic (active on any tab)
-      bool isSnapKeyPressed = ImGui.GetIO().KeyShift && ImGui.GetIO().KeyCtrl;
-      if (_enabled && Can(8) && isSnapKeyPressed && !_wasShiftPressed) {
-          unsafe {
-              var hm = FFXIVClientStructs.FFXIV.Client.Game.HousingManager.Instance();
-              if (hm != null && hm->IndoorTerritory != null) {
-                  var hover = hm->IndoorTerritory->HoveredHousingObject;
-                  var target = hm->IndoorTerritory->TargetedHousingObject;
-                  var objToSnap = hover != null ? hover : target;
-
-                  if (objToSnap != null) {
-                      _position = objToSnap->Position;
-                      _rotation.X = objToSnap->Rotation * (180f / (float)Math.PI);
-                      _rotation.Y = 0f;
-                      SyncToTransform();
-                      _onSave?.Invoke();
-                  }
-              }
-          }
-      }
-      _wasShiftPressed = isSnapKeyPressed;
+      DrawQuickSnap(currentId,saving);
 
       ImGui.BeginChild("ScreenSettingsHost", Vector2.Zero, false);
 
@@ -453,7 +528,8 @@ namespace XivMediaPlayer.Windows {
 
       ImGui.Spacing();
       ImGui.TextColored(new Vector4(0.7f, 1f, 0.7f, 1f), Localize("Quick Snap:"));
-      ImGui.TextWrapped(Localize("Hold CTRL + SHIFT while hovering over or selecting a furnishing in Edit Mode to instantly snap the selected object to it."));
+      ImGui.TextWrapped("室内按住 Ctrl + Shift，指向家具并停留至标记变绿。普通模式按家具位置估算，密集摆放时可在布置模式下选中家具精确吸附。");
+      if (_snapHint!="") ImGui.TextWrapped(_snapHint);
       ImGui.Spacing();
 
       if (ImGui.Button(Localize("Save"))) {

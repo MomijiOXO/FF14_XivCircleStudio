@@ -551,6 +551,9 @@ namespace XivMediaPlayer
         internal bool EditingPlacement => IsScreenPlacementEditingActive();
         internal bool PlacementBusy => _pendingPlacementSyncLocationKey != null || _placementManipulator.IsDragging || ServerClient.SavingScreens;
         private IntPtr _mainWindowHandle;
+        internal System.Numerics.Vector3? SnapCamera => _prevCameraPos;
+        internal bool SnapKeysHeld => _mainWindowHandle!=IntPtr.Zero && GetForegroundWindow()==_mainWindowHandle
+            && (GetAsyncKeyState(0x11)&0x8000)!=0 && (GetAsyncKeyState(0x10)&0x8000)!=0;
         private IDisposable _cefBrowserHandle;
         private Stopwatch _streamSetCooldown = new Stopwatch();
         private Stopwatch _screensaverTimer = new Stopwatch();
