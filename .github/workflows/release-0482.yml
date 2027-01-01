@@ -1,0 +1,36 @@
+name: Release Studio 0.4.8.2
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-0482.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'MomijiOXO/FF14_XivCircleStudio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and import 0.4.8.2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha256sum -c <<'CHECK'
+          c860c915d49d86172420c0b46e86d9d168f2e43e8420a69e5483bea0ef569e7a  XivCircleStudio-0.4.8.2-source.zip
+          51978b9c2c4b75055a04fcbcf0f8a0bae1cfabad189661b3f6228525fb4d258e  XivCircleStudio-0.4.8.2.zip
+          1fe2b64bc38844c1ea3421319791aa414508ed150b40fef23c3f26190bfca4e4  xivcircle-hybrid.pyz
+          CHECK
+          unzip -oq XivCircleStudio-0.4.8.2-source.zip
+          unzip -p XivCircleStudio-0.4.8.2.zip XivCircleStudio.json | jq -e --slurpfile feed repo.json '.AssemblyVersion=="0.4.8.2" and .AssemblyVersion==$feed[0][0].AssemblyVersion and .IconUrl!=null and .IconUrl==$feed[0][0].IconUrl'
+          unzip -p XivCircleStudio-0.4.8.2.zip images/icon.png | cmp - images/icon.png
+          python3 -I -B xivcircle-hybrid.pyz test
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git rm --cached xivcircle-hybrid.pyz XivCircleStudio-0.4.8.2.zip XivCircleStudio-0.4.8.2-source.zip
+          git add QRCoder-LICENSE.txt test_render_hd.py README.md build.ps1 up src core server test*.cs repo.json
+          git commit -m 'Sharpen loading text, align local volume controls and stabilize scrolling comments and settings' -m 'Co-authored-by: Codex <noreply@openai.com>'
+          git push origin HEAD:refs/tags/v0.4.8.2
+          gh release create v0.4.8.2 XivCircleStudio-0.4.8.2.zip XivCircleStudio-0.4.8.2-source.zip xivcircle-hybrid.pyz --verify-tag --title 'XivCircle Studio 0.4.8.2' --notes '提高播放状态文字清晰度。统一声音开启时，播放器设置和同看主页共用本机音量。改善弹幕滚动卡顿和短暂回退，修复弹幕设置窗口自动变宽。无需升级服务器。'
+          git push origin HEAD:main
