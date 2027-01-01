@@ -35,6 +35,7 @@ namespace XivMediaPlayer.Windows {
     private int _candidate;
     private long _candidateSince, _nextPick;
     private Vector3 _candidatePosition;
+    private Vector3? _candidateHit;
     private float _candidateYaw;
     private string _candidateScreen;
 
@@ -96,7 +97,7 @@ namespace XivMediaPlayer.Windows {
           float score=QuickSnap.Score(pos,hit,Vector2.Distance(pixel,mouse),_plugin.SnapCamera);
           if (!(score<best))continue;
           best=score; pick=i+1;
-          _candidatePosition=pos; _candidateYaw=item.Rotation;
+          _candidatePosition=pos; _candidateYaw=item.Rotation; _candidateHit=hit;
         }
         if (_candidate!=pick || _candidateScreen!=id) _candidateSince=now;
         _candidateScreen=id;
@@ -115,11 +116,19 @@ namespace XivMediaPlayer.Windows {
       }
       _snapHint=ready ? "已吸附，松开组合键结束。" : "保持指向标记的家具即可吸附。";
       if (ready && _snap.Update(true,id,_candidate,0))
-        ApplySnap(_candidatePosition,_candidateYaw);
+        ApplySnap(_candidatePosition,_candidateYaw,_candidateHit);
     }
 
-    private void ApplySnap(Vector3 position,float radians) {
-      _transform.Position=_position=position;
+    private static float? SurfaceDistance(Vector3 start,Vector3 direction,float length) {
+      if (FFXIVClientStructs.FFXIV.Common.Component.BGCollision.BGCollisionModule
+          .RaycastMaterialFilter(start,direction,out var hit,length))
+        return hit.Distance;
+      return null;
+    }
+
+    private void ApplySnap(Vector3 position,float radians,Vector3? pointer=null) {
+      _transform.Position=_position=SnapSurface.Place(position,radians,_transform.Scale,
+          _plugin.SnapCamera,pointer,SurfaceDistance,_plugin.SnapVisibleDepth);
       _rotation=new Vector2(radians*(180f/MathF.PI),0f);
       _transform.RotationDegrees=new Vector3(0f,_rotation.X,0f);
       _onSave?.Invoke();
@@ -520,15 +529,25 @@ namespace XivMediaPlayer.Windows {
         }
       }
 
-      if (Can(8) && ImGui.Button(Localize("Place at Camera"))) {
-        _onPlaceAtCamera?.Invoke();
-        SyncFromTransform();
-        _onSave?.Invoke();
+      if (Can(8)) {
+        if (ImGui.Button(Localize("Place at Camera"))) {
+          _onPlaceAtCamera?.Invoke();
+          SyncFromTransform();
+          _onSave?.Invoke();
+        }
+        ImGui.SameLine();
+        if (ImGui.Button("镜像翻转屏幕")) {
+          var flipped = ScreenRotation.FlipFacing(_transform.RotationDegrees);
+          _transform.RotationDegrees = flipped;
+          _rotation = new Vector2(flipped.Y, flipped.X);
+          _onSave?.Invoke();
+        }
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("水平转向 180°，保持俯仰角不变。");
       }
 
       ImGui.Spacing();
       ImGui.TextColored(new Vector4(0.7f, 1f, 0.7f, 1f), Localize("Quick Snap:"));
-      ImGui.TextWrapped("室内按住 Ctrl + Shift，指向家具并停留至标记变绿。普通模式按家具位置估算，密集摆放时可在布置模式下选中家具精确吸附。");
+      ImGui.TextWrapped("室内按住 Ctrl + Shift，指向家具并停留至标记变绿。按当前屏幕大小避开家具凸起。调整大小后可松开再按，重新计算距离。");
       if (_snapHint!="") ImGui.TextWrapped(_snapHint);
       ImGui.Spacing();
 
