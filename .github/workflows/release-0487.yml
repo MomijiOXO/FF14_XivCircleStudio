@@ -1,0 +1,36 @@
+name: Release Studio 0.4.8.7
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-0487.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'MomijiOXO/FF14_XivCircleStudio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and import 0.4.8.7
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha256sum -c <<'CHECK'
+          f7a8f35596672337e7772bb25f70106aad3eb94a3d90c0d207a19d3b432de7eb  XivCircleStudio-0.4.8.7-source.zip
+          78c4f6727e090a18bcfb61dca5d8284304381ac71b0aa31f8396059fe9549ff3  XivCircleStudio-0.4.8.7.zip
+          1fe2b64bc38844c1ea3421319791aa414508ed150b40fef23c3f26190bfca4e4  xivcircle-hybrid.pyz
+          CHECK
+          unzip -oq XivCircleStudio-0.4.8.7-source.zip
+          unzip -p XivCircleStudio-0.4.8.7.zip XivCircleStudio.json | jq -e --slurpfile feed repo.json '.AssemblyVersion=="0.4.8.7" and .AssemblyVersion==$feed[0][0].AssemblyVersion and .IconUrl!=null and .IconUrl==$feed[0][0].IconUrl'
+          unzip -p XivCircleStudio-0.4.8.7.zip images/icon.png | cmp - images/icon.png
+          python3 -I -B xivcircle-hybrid.pyz test
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git rm --cached xivcircle-hybrid.pyz XivCircleStudio-0.4.8.7.zip XivCircleStudio-0.4.8.7-source.zip
+          git add QRCoder-LICENSE.txt test_render_hd.py README.md build.ps1 up src core server test*.cs repo.json
+          git commit -m 'Place screens on scene surfaces under the cursor' -m 'Co-authored-by: Codex <noreply@openai.com>'
+          git push origin HEAD:refs/tags/v0.4.8.7
+          gh release create v0.4.8.7 XivCircleStudio-0.4.8.7.zip XivCircleStudio-0.4.8.7-source.zip xivcircle-hybrid.pyz --verify-tag --title 'XivCircle Studio 0.4.8.7' --notes '在屏幕设置中按住 Ctrl + Shift，指向室内外 80 米内的场景表面，停留至标记变绿。屏幕中心对准落点并保留角度和大小。取消家具识别和整屏避让，未命中表面时保持原位。松开再按可重新定位。已通过模拟测试，尚未在游戏内实测。无需升级服务器。'
+          git push origin HEAD:main
