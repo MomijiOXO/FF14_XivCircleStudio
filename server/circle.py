@@ -6,6 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote, urlsplit
 
 ROOMS = {}
+PUSH = None
 LOCK = threading.Lock()
 LIMIT = 262144
 MAX_QUEUE = 100
@@ -120,8 +121,9 @@ def session(key,msg,t):
     s.setdefault("generation",0)
     p=s["peers"]
     for k in list(p):
-        if t-p[k][0]>8: del p[k]
-    if len(p)>=48 and peer not in p: return 429,None
+        if t-p[k][0]>p[k][2]: del p[k]
+    watching=msg.get("watching",True) is not False and msg.get("failed") is not True
+    if watching and len(p)>=48 and peer not in p: return 429,None
     s["seen"]=t
     def select(url):
         s.update(candidate="",blocked=bool(s["queue"]),generation=s["generation"]+1)
@@ -132,14 +134,18 @@ def session(key,msg,t):
         return s["pos"]+(max(0,int((t-s["start"])*1000)) if s["phase"]=="playing" else 0)
     same=msg.get("seq")==s["seq"]
     ready=same and msg.get("ready") is True
-    p[peer]=(t,s["seq"] if ready else -1)
+    if watching:
+        p[peer]=(t,s["seq"] if ready else -1,23 if msg.get("_socket") else 8)
+    else:
+        p.pop(peer,None)
     if ready and not s["length"]:
         length=msg.get("length")
         if type(length)==int and 0<length<604800000: s["length"]=length
     cmd=msg.get("cmd")
     event=msg.get("event")
     note=""
-    if cmd and isinstance(event,str) and len(event)<=64 and event not in s["events"]:
+    fresh=isinstance(event,str) and len(event)<=64 and event not in s["events"]
+    if cmd and fresh:
         s["events"][event]=t
         if len(s["events"])>512: del s["events"][next(iter(s["events"]))]
         if cmd=="add":
@@ -187,9 +193,19 @@ def session(key,msg,t):
                 s["blocked"]=blocked
     if s["phase"]=="playing" and s["length"] and position()>=s["length"]: next_item()
     count=sum(x[1]==s["seq"] for x in p.values())
-    if s["phase"]=="loading" and count and (count==len(p) or t-s["start"]>=30):
+    early=s["phase"]=="loading" and same and cmd=="early" and bool(event) and fresh
+    if early and not count: note="还没有成员准备好"
+    if s["phase"]=="loading" and count and (early or count==len(p) or t-s["start"]>=30):
         s.update(start=t+(1 if len(p)>1 else 0),phase="playing")
-    return 200,dict(seq=s["seq"],phase=s["phase"],url=s["url"],queue=s["queue"][:],members=len(p),ready=count,
+    if s["phase"]=="loading" and watching and peer in p:
+        p[peer]=(*p[peer][:2],8)
+    if PUSH:
+        signature=(s["seq"],s["phase"],s["start"],s["pos"],s["length"],s["generation"],
+                   tuple(s["queue"]),s["candidate"],len(p),count)
+        if signature!=s.get("signature"):
+            s["signature"]=signature
+            PUSH.changed(key)
+    return 200,dict(canEarly=True,canAudience=True,canSocket=PUSH is not None,seq=s["seq"],phase=s["phase"],url=s["url"],queue=s["queue"][:],members=len(p),ready=count,
         delay=max(0,round((s["start"]-t)*1000)) if s["phase"]=="playing" else 0,
         wait=max(0,round(30-(t-s["start"]))) if s["phase"]=="loading" else 0,
         pos=position(),length=s["length"],note=note,canPlayNow=True,
@@ -197,7 +213,27 @@ def session(key,msg,t):
 
 
 GROUPS=None
-def dispatch(method,path,data,token=""):
+def dispatch(method,path,data,token="",socket=False):
+    route=unquote(urlsplit(path).path).split("/")[3:]
+    if route and route[-1]=="circle" and isinstance(data,dict):
+        data=dict(data,_socket=socket)
+    code,result=_dispatch(method,path,data,token)
+    if PUSH and code<300 and method in ("POST","DELETE"):
+        if route==["groups"] and isinstance(data,dict):
+            action=data.get("action")
+            if action=="transfer":
+                for g in (data.get("id",""),data.get("target","")):
+                    loc=data["location"]
+                    PUSH.changed((g,loc) if g else loc)
+            elif action in ("grant","kick","remove","leave","disband"):
+                PUSH.group(data.get("id"))
+        elif len(route)>=3 and route[0]=="groups" and route[2]!="batch" and route[3:4]==["tvs"]:
+            PUSH.changed((route[1],route[2]))
+        elif len(route)>=2 and route[1]=="tvs" and route[0]!="batch":
+            PUSH.changed(route[0])
+    return code,result
+
+def _dispatch(method,path,data,token=""):
     global GROUPS
     parts = unquote(urlsplit(path).path).split("/")
     if parts[:3]!=["","api","rooms"]: return 404,None
@@ -303,5 +339,12 @@ if __name__=="__main__":
     p=argparse.ArgumentParser()
     p.add_argument("action",choices=["serve"])
     p.add_argument("--port",type=int,default=17826)
+    p.add_argument("--ws-port",type=int,default=17827)
     args=p.parse_args()
+    if args.ws_port:
+        try:
+            from circle_socket import Hub
+            PUSH=Hub(dispatch,LOCK,args.ws_port)
+        except (ImportError,OSError) as exc:
+            print("HTTP only:",exc,flush=True)
     ThreadingHTTPServer(("127.0.0.1",args.port),Handler).serve_forever()

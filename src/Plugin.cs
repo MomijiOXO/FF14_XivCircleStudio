@@ -26,7 +26,7 @@ using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Bindings.ImGui;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using MediaPlayerCore.Compositing;
-[assembly:System.Reflection.AssemblyVersion("0.4.6.5")]
+[assembly:System.Reflection.AssemblyVersion("0.4.7.0")]
 namespace XivCircle;
 [Serializable] public class Settings:IPluginConfiguration {
  public Dictionary<string,GroupProfile> Profiles {get;set;}=new();
@@ -37,7 +37,7 @@ namespace XivCircle;
  public ScreenSound Sound{get;set;}=new();
  public bool CorrectDrift=true;
 }
-public record State(int Seq,string Phase,string Url,string[] Queue,int Members,int Ready,int Delay,int Wait,long Pos,long Length,string Note,Screen[] Screens,int Rights=0,bool CanPlayNow=false,bool CanAuto=false,bool Auto=false,string AutoNext="",bool AutoBlocked=false,long AutoGeneration=0);
+public record State(int Seq,string Phase,string Url,string[] Queue,int Members,int Ready,int Delay,int Wait,long Pos,long Length,string Note,Screen[] Screens,int Rights=0,bool CanPlayNow=false,bool CanAuto=false,bool Auto=false,string AutoNext="",bool AutoBlocked=false,long AutoGeneration=0,bool CanEarly=false,bool CanSocket=false,bool CanAudience=false);
 record ActionItem(string Cmd,string Url,long Pos,int Seq,string Event,Screen Screen=null);
 record Result(State State,long Sent,long Received);
 sealed class Video:IDisposable {
@@ -260,6 +260,26 @@ public partial class Controller:IDisposable {
  State state;
  IDalamudTextureWrap frame;
  Task<Result> pending;
+ CircleSocket channel=new();
+ bool lastWatching,lastFailed;
+ long checkAudience;
+ bool Watching(State snapshot){
+    if(!secondary&&host.FloatOpen)return true;
+    if(snapshot?.Screens is not {Length:>0} screens||objects.LocalPlayer is not {} me)return false;
+    var here=me.Position;
+    float radius=lastWatching?53:50;
+    return screens.Any(tv=>Vector3.DistanceSquared(here,new Vector3(tv.PositionX,tv.PositionY,tv.PositionZ))<=radius*radius);
+ }
+ long SyncInterval(State s){
+    if(skip!=null)return 300;
+    if(!channel.Online)return s.Phase=="loading"||s.Delay>0?350:850;
+    if(s.Phase=="loading")return Math.Clamp(s.Wait*1000L,500,3000);
+    if(s.Delay>0)return s.Delay+50;
+    if(s.Phase!="playing"||s.Length<=0)return 15000;
+    long threshold=s.Length*4/5;
+    long next=s.Auto&&s.Pos<threshold?threshold:s.Length;
+    return Math.Clamp(next-s.Pos+50,350,15000);
+ }
  Vector3 pos,rot;
  float width=4;
  public Controller(IDalamudPluginInterface pi,ICommandManager commands,IClientState client,IObjectTable objects,IGameGui gui,ITextureProvider textures,XivMediaPlayer.Plugin parent){
@@ -293,7 +313,7 @@ public partial class Controller:IDisposable {
  internal bool CanPlayQueued=>state?.CanPlayNow==true;
  internal bool CanSeekTime=>Allowed(Playback)&&Length>0&&state?.Phase is ("playing" or "paused")&&!Url.EndsWith("#xcs-live",StringComparison.Ordinal);
  internal string Url=>state?.Url??"";
- internal string Title=>Url.Split('?')[0];
+ internal string Title=>host.DisplayTitle(Url);
  // Render the entire tightly packed texture using its source display aspect.
  internal int FrameWidth=>video?.VisibleWidth>0?video.VisibleWidth:frame?.Width??Video.W;
  internal int FrameHeight=>video?.VisibleHeight>0?video.VisibleHeight:frame?.Height??Video.H;
@@ -333,9 +353,10 @@ public partial class Controller:IDisposable {
     video?.Dispose();video=null;frame?.Dispose();frame=null;loadError="";reported=false;manual=false;lastSeek=Now;
  }
  void Change(string next){
+    channel.Dispose();channel=new();lastWatching=lastFailed=false;checkAudience=0;
     ClearViews();
     if(key!=""&&root!="")_ = Leave(root,key);
-    episode=null;episodeTask=null;key=next;state=null;todo.Clear();pending=null;editId="";poll=0;received=0;error="";status="";Reset();
+    skip=null;episode=null;episodeTask=null;key=next;state=null;todo.Clear();pending=null;editId="";poll=0;received=0;error="";status="";Reset();
  }
  async Task Leave(string server,string room){
     try{using var r=await SendRoom(Secret,server+"/api/rooms/"+ScopePath+Uri.EscapeDataString(room)+"/circle",new{peer,cmd="leave",@event=Guid.NewGuid().ToString("N")}).ConfigureAwait(false);}catch{}
@@ -344,6 +365,8 @@ public partial class Controller:IDisposable {
     int need=cmd switch{"add"=>AddLink,"save"=>CreateScreen|MoveScreen|Resize,"delete"=>DeleteScreen,"ended"=>0,_=>Playback};
     if(need!=0&&!Allowed(need)){status="没有此操作的权限，请联系房主";host.PrintErrorChat("[同看] "+status);return;}
     if(todo.Count>=32||key=="")return;
+    if(cmd=="next"&&RequestEpisode(state))return;
+    if(cmd is "stop" or "autoOff" or "clear" or "playNow" or "retry" or "add")skip=null;
     todo.Enqueue(new(cmd,url,position,state?.Seq??0,Guid.NewGuid().ToString("N"),screen));poll=0;
  }
  static bool Link(string value)=>value!=null && value.Length<=4096&&!value.Any(char.IsControl)&&Uri.TryCreate(value,UriKind.Absolute,out var u)&&u.Scheme is "http" or "https"&&u.UserInfo=="";
@@ -353,15 +376,20 @@ public partial class Controller:IDisposable {
     if(token!="")req.Headers.Add("X-Circle-Key",token);
     return await http.SendAsync(req).ConfigureAwait(false);
  }
- async Task<Result> Fetch(string token,string route,ActionItem a,int seq,bool ready,long length){
+ async Task<Result> Fetch(CircleSocket link,string token,string route,ActionItem a,int seq,bool ready,long length,bool watching,bool failed){
     if(a?.Screen!=null){
         using var resp=a.Cmd=="delete"?await SendRoom(token,route+"/tvs/"+Uri.EscapeDataString(a.Screen.Id),null).ConfigureAwait(false):
           await SendRoom(token,route+"/tvs",a.Screen).ConfigureAwait(false);
         resp.EnsureSuccessStatusCode();
     }
     long sent=Now;
-    using var response=await SendRoom(token,route+"/circle",new{peer,seq=a?.Seq??seq,ready=ready&&(a==null||seq==a.Seq),length,
-      cmd=a?.Screen!=null?"":a?.Cmd??"",url=a?.Url??"",pos=a?.Pos??0,@event=a?.Event??""}).ConfigureAwait(false);
+    var payload=new{peer,seq=a?.Seq??seq,ready=ready&&(a==null||seq==a.Seq),length,watching,failed,
+      cmd=a?.Screen!=null?"":a?.Cmd??"",url=a?.Url??"",pos=a?.Pos??0,@event=a?.Event??""};
+    var pushed=await link.Request<State>(payload).ConfigureAwait(false);
+    if(pushed?.Screens!=null&&pushed.Queue!=null&&pushed.Url!=null)return new(pushed,sent,Now);
+    if(link.Cancelled)throw new OperationCanceledException();
+    sent=Now;
+    using var response=await SendRoom(token,route+"/circle",payload).ConfigureAwait(false);
     response.EnsureSuccessStatusCode();
     var value=await response.Content.ReadFromJsonAsync<State>().ConfigureAwait(false);
     if(value?.Screens==null||value.Queue==null||value.Url==null)throw new InvalidDataException();
@@ -409,18 +437,21 @@ public partial class Controller:IDisposable {
          bool changed=state?.Seq!=s.Seq||state?.Url!=s.Url;
          if(changed){seekFields.Reset(s.Pos);seekGeneration++;dragging=false;}
          if(secondary)foreach(var tv in s.Screens)tv.Id=scope+"."+tv.Id;
-         if((all||secondary)&&s.Screens.Length==0){if(video!=null)Reset();}
-         else if(changed||state?.Screens.Length==0&&video==null&&loadError=="")Load(s.Url);
+         if((s.CanAudience&&!Watching(s))||((all||secondary)&&s.Screens.Length==0)){
+             if(video!=null||loadError!="")Reset();
+         }
+         else if(changed||video==null&&loadError==""&&s.Url!="")Load(s.Url);
          else if(state!=null && state.Phase!="loading" && received-sample<500 &&
            Math.Abs(Target()-s.Pos)>1100 && s.Phase!="idle")manual=true;
          if(s.Phase=="playing")startAt=sample+s.Delay;
          state=s;CheckEpisode(s,changed);WarmNext(s);if(!secondary)host.SyncCircleInfo(s.Url,s.Queue,Target(),changed,s.Phase=="playing" && s.Delay<=0);
-         poll=Now+(todo.Count>0?0:s.Phase=="loading"||s.Delay>0?350:850);
+         poll=Now+(todo.Count>0?0:SyncInterval(s));
+         checkAudience=0;
        }catch(HttpRequestException e) when(Private&&e.StatusCode is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.Unauthorized){
           if(secondary){Change("");denied=true;return;}
           rights=0;refreshAt=0;groups=Array.Empty<WatchGroup>();Change("");host.PrepareCircle();
           groupNote="小组权限已变化，正在重新确认";return;
-       }catch(Exception e){error="同步失败 · "+e.Message;poll=Now+1800;}
+       }catch(Exception e){skip=null;error="同步失败 · "+e.Message;poll=Now+1800;}
     }
     if(video?.RefreshStream==true&&state!=null){
        host.PluginLog.Information("[同看耗时] 播放中断，本机重新解析一次");
@@ -429,11 +460,24 @@ public partial class Controller:IDisposable {
     if(pending==null&&video?.Ready==true&&!notifiedReady&&state?.Phase=="loading"){
        notifiedReady=true;poll=0;
     }
+    if(pending==null){
+       if(state?.CanSocket==true&&!channel.Online&&Now>=poll)
+           channel.Start(root+"/api/rooms/"+ScopePath+Uri.EscapeDataString(key),Secret);
+       if(channel.Changed()||todo.Count>0)poll=0;
+       if(Now>=checkAudience){
+           checkAudience=Now+250;
+           bool watching=Watching(state),failed=loadError!=""||video?.Error is {Length:>0};
+           if(watching!=lastWatching||failed!=lastFailed){
+               lastWatching=watching;lastFailed=failed;poll=0;
+           }
+       }
+    }
     if(pending==null&&Now>=poll){
        todo.TryDequeue(out var action);
-       pending=Fetch(Secret,root+"/api/rooms/"+ScopePath+Uri.EscapeDataString(key),action,state?.Seq??0,video?.Ready==true,Math.Max(0,video?.Length??0));
+       pending=Fetch(channel,Secret,root+"/api/rooms/"+ScopePath+Uri.EscapeDataString(key),action,state?.Seq??0,video?.Ready==true,Math.Max(0,video?.Length??0),lastWatching,lastFailed);
     }
     if(video==null||state==null)return;
+    if(state.CanAudience&&!lastWatching){Reset();return;}
     if(video.Live){
         if(!video.Interrupted&&liveRecovery.Stalled(Now,video.FrameSequence,video.Playing&&state.Phase=="playing")){
             video.Interrupted=true;video.Ready=false;video.Error="直播画面长时间无响应";
@@ -445,10 +489,10 @@ public partial class Controller:IDisposable {
         if(video.Ready)liveRecovery.Retry(Now,false);
     }else if(video.End&&!reported){reported=true;Enqueue("ended");return;}
     if(!video.Ready||video.End)return;
-    bool run=state.Phase=="playing"&&Now>=startAt&&Now-received<8000;
+    bool run=state.Phase=="playing"&&Now>=startAt&&Now-received<(state.CanSocket?23000:8000);
     long target=Target();
     // Only seek this decoder. A later viewer must never send a room-wide seek or retry.
-    bool joining=!video.Live&&!video.JoinedTimeline && (run || (state.Phase=="paused"&&Now-received<8000));
+    bool joining=!video.Live&&!video.JoinedTimeline && (run || (state.Phase=="paused"&&Now-received<(state.CanSocket?23000:8000)));
     if(joining){
         video.JoinedTimeline=true;
         if(target>0)video.Send("seek "+target);
@@ -563,16 +607,23 @@ public partial class Controller:IDisposable {
     if(error!="")ImGui.TextWrapped(error.Replace("%","%%"));
     if(state==null||all)return;
     var s=state;
-    string label=s.Phase switch{"loading"=>"等待就绪 · "+s.Wait+" 秒","paused"=>"已暂停","playing"=>startAt>Now?$"{(startAt-Now)/1000.0:F1} 秒后开播":"播放中",_=>"等待点播"};
+    string label=s.Phase switch{"loading"=>"等待就绪 · "+Math.Max(0,s.Wait-(Now-received)/1000)+" 秒","paused"=>"已暂停","playing"=>startAt>Now?$"{(startAt-Now)/1000.0:F1} 秒后开播":"播放中",_=>"等待点播"};
     ImGui.TextUnformatted($"{label}    就绪 {s.Ready}/{s.Members}");
-    if(s.Url!="")ImGui.TextUnformatted(LivePlayback?"当前 · 直播（各端缓冲可能不同）":"当前 · "+s.Url.Split('?')[0]);
+    if(s.Url!="")ImGui.TextUnformatted(LivePlayback?"当前 · 直播（各端缓冲可能不同）":"当前 · "+Title);
     if(status!="")ImGui.TextUnformatted(status);
     if(ScreenStatus!="")ImGui.TextUnformatted(ScreenStatus);
     ImGui.BeginDisabled(!Allowed(Playback));
     if(ImGui.Button(s.Phase=="paused"?"继续":"暂停"))Enqueue(s.Phase=="paused"?"resume":"pause");
     ImGui.SameLine();if(ImGui.Button("下一条"))Enqueue("next");
     ImGui.EndDisabled();ImGui.SameLine();if(ImGui.Button("本机重同步")){if(video?.Ready!=true||video.End||LivePlayback)Load(s.Url);else manual=true;}
-    ImGui.BeginDisabled(!Allowed(Playback));ImGui.SameLine();if(ImGui.Button("全员重新准备"))Enqueue("retry");
+    ImGui.BeginDisabled(!Allowed(Playback));
+    var prepareSize=new Vector2(ImGui.CalcTextSize("全员重新准备").X+2*ImGui.GetStyle().FramePadding.X,ImGui.GetFrameHeight());
+    if(ImGui.GetItemRectMax().X+2*prepareSize.X+2*ImGui.GetStyle().ItemSpacing.X<=ImGui.GetWindowPos().X+ImGui.GetWindowWidth()-ImGui.GetStyle().WindowPadding.X)ImGui.SameLine();
+    if(ImGui.Button("全员重新准备",prepareSize))Enqueue("retry");
+    ImGui.SameLine();
+    ImGui.BeginDisabled(!s.CanEarly||s.Phase!="loading"||s.Ready<1);
+    if(ImGui.Button("提前播放",prepareSize))Enqueue("early");
+    ImGui.EndDisabled();
     if(Length>0){
         int seek=dragging?seekValue:(int)(Target()/1000);
         float gap=ImGui.GetStyle().ItemSpacing.X;
@@ -615,7 +666,7 @@ public partial class Controller:IDisposable {
           ImGui.SameLine();
           if(ImGui.SmallButton("移除"))Enqueue("remove",u);
           ImGui.PopID();
-          ImGui.SameLine();ImGui.TextUnformatted($"{++i}. {u.Split('?')[0]}");
+          ImGui.SameLine();VideoTitles.DrawLabel($"{++i}. {host.DisplayTitle(u)}");
         }
         if(ImGui.Button("清空待播"))Enqueue("clear");
         ImGui.SameLine();if(ImGui.Button("停止并清空"))Enqueue("stop");

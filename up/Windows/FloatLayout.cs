@@ -4,6 +4,12 @@ using System.Numerics;
 namespace XivMediaPlayer.Windows;
 
 internal static class FloatLayout {
+    internal const int MaxTransparency=90;
+    internal static uint Tint(uint color,int transparency){
+        uint opacity=(uint)(100-Math.Clamp(transparency,0,MaxTransparency));
+        uint alpha=((color>>24)*opacity+50)/100;
+        return (color&0x00ffffffu)|(alpha<<24);
+    }
     internal static (float Top,float VideoOffset,float BarOffset) PlaceBar(float screen,float top,float height,float bar){
         if(top+height+bar<=screen)return (top,0,height);
         if(top>=bar)return (top-bar,bar,0);

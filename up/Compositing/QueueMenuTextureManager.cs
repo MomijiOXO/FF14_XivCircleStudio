@@ -126,8 +126,8 @@ namespace XivMediaPlayer.Compositing
             currentY += 40;
             
             string playingText = string.IsNullOrEmpty(currentPlayingTitle) ? Translation.Get("Nothing") : currentPlayingTitle;
-            if (playingText.Length > 70) playingText = playingText.Substring(0, 67) + "...";
-            gfx.DrawString(playingText, itemFont, textBrush, new PointF(panelX + 60, currentY));
+            using var singleLine=new StringFormat {FormatFlags=StringFormatFlags.NoWrap,Trimming=StringTrimming.EllipsisCharacter};
+            gfx.DrawString(playingText,itemFont,textBrush,new RectangleF(panelX+60,currentY,panelWidth-120,60),singleLine);
             currentY += 60;
 
             gfx.DrawLine(borderPen, panelX + 40, currentY, panelX + panelWidth - 40, currentY);
@@ -141,10 +141,8 @@ namespace XivMediaPlayer.Compositing
                 using var separatorPen = new Pen(Color.FromArgb(50, 255, 255, 255), 1);
                 gfx.DrawLine(separatorPen, panelX + 40, currentY + itemHeight, panelX + panelWidth - 40, currentY + itemHeight);
 
-                string truncatedUrl = queueList[i];
-                if (truncatedUrl.Length > 60) truncatedUrl = truncatedUrl.Substring(0, 57) + "...";
-                
-                gfx.DrawString($"{i + 1}. {truncatedUrl}", itemFont, textBrush, new PointF(panelX + 60, currentY + 20));
+                gfx.DrawString($"{i+1}. {queueList[i]}",itemFont,textBrush,
+                    new RectangleF(panelX+60,currentY+20,panelWidth-170,itemHeight-20),singleLine);
 
                 // Draw X button
                 float xBtnWidth = 50;

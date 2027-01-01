@@ -107,9 +107,9 @@ namespace XivMediaPlayer.Compositing
                 gfx.DrawLine(separatorPen, panelX + 40, currentY + itemHeight, panelX + panelWidth - 40, currentY + itemHeight);
 
                 // Title
-                string truncatedTitle = entry.Title;
-                if (truncatedTitle.Length > 60) truncatedTitle = truncatedTitle.Substring(0, 57) + "...";
-                gfx.DrawString(truncatedTitle, itemFont, textBrush, new PointF(panelX + 60, currentY + 20));
+                using var singleLine=new StringFormat {FormatFlags=StringFormatFlags.NoWrap,Trimming=StringTrimming.EllipsisCharacter};
+                gfx.DrawString(XivCircle.VideoTitles.HistoryLabel(entry.Url,entry.Title),itemFont,textBrush,
+                    new RectangleF(panelX+60,currentY+20,panelWidth-440,itemHeight-20),singleLine);
 
                 // Progress
                 var ts = TimeSpan.FromMilliseconds(entry.TimecodeMs);

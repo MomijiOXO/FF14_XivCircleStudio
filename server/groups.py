@@ -17,7 +17,7 @@ FIELDS = {
             'screensaverColorB','screensaverStyle','idleBrandingUrl','visualEffectMode',
             'effectIntensity','effectSpeed')
 }
-ACTIONS = {'add':ADD, **dict.fromkeys(('pause','resume','next','playNow','stop','seek','remove','retry','clear','autoOn','autoOff','autoNext'),PLAY)}
+ACTIONS = {'add':ADD, **dict.fromkeys(('pause','resume','next','playNow','stop','seek','remove','retry','early','clear','autoOn','autoOff','autoNext'),PLAY)}
 SCHEMA = """
 PRAGMA foreign_keys=ON;
 CREATE TABLE IF NOT EXISTS clubs(id TEXT PRIMARY KEY, name TEXT, owner TEXT, code TEXT UNIQUE);
@@ -118,7 +118,12 @@ class Groups:
         role=self.role(g,u)
         if not role: return 403,None
         own=role['owner']==u
+        def forget_viewer(uid):
+            for key,state in sessions.items():
+                if isinstance(key,tuple) and key[0]==g:
+                    state['peers'].pop(uid[:32],None)
         if cmd=='leave' and not own:
+            forget_viewer(u)
             self.db.execute('DELETE FROM members WHERE g=? AND uid=?',(g,u))
             return self.listing(u)
         if not own: return 403,None
@@ -135,6 +140,7 @@ class Groups:
                 if type(mask)!=int or not 0<=mask<=ALL: return 400,None
                 self.db.execute('UPDATE members SET rights=? WHERE g=? AND uid=?',(mask,g,who))
             else:
+                forget_viewer(who)
                 self.db.execute('DELETE FROM members WHERE g=? AND uid=?',(g,who))
         else:return 400,None
         return self.listing(u,g)

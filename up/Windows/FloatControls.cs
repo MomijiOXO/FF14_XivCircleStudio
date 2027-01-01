@@ -12,6 +12,7 @@ internal sealed partial class VideoWindow {
     string soundId;
     int progress;
     bool scrubbing;
+    bool showTransparency;
     string progressUrl,progressRoom;
     int progressGeneration,controlId;
     void DrawBar(Vector2 top,float width,float height,List<TvPlacement> screens,string context){
@@ -124,6 +125,16 @@ internal sealed partial class VideoWindow {
                         ImGui.EndCombo();
                     }
                     if(!volumeInline)Volume(190);
+                    var config=_plugin.Config;
+                    if(ImGui.Button($"透明度  {config.FloatTransparency}%###floatTransparency",new Vector2(190,frame)))
+                        showTransparency=!showTransparency;
+                    if(showTransparency){
+                        bool save=false;
+                        float percent=config.FloatTransparency;
+                        if(FineTune.Number("##floatAlpha",ref percent,0,0,FloatLayout.MaxTransparency,"%.0f%%",1,ref save))
+                            config.FloatTransparency=Math.Clamp((int)Math.Round(percent),0,FloatLayout.MaxTransparency);
+                        if(save)config.Save();
+                    }
                     for(int i=slots-1;i<labels.Length;i++){
                         if(i!=4)ActionButton(i,190);
                     }
@@ -160,7 +171,7 @@ internal sealed partial class VideoWindow {
                 }
                 if(ImGui.SmallButton("移除"))_plugin.FloatRemove(url);
                 ImGui.EndDisabled();
-                ImGui.SameLine();ImGui.TextUnformatted($"{i}. {url.Split('?')[0]}");
+                ImGui.SameLine();VideoTitles.DrawLabel($"{i}. {_plugin.DisplayTitle(url)}");
                 ImGui.PopID();
             }
             ImGui.Separator();
@@ -170,7 +181,7 @@ internal sealed partial class VideoWindow {
                 ImGui.BeginDisabled(!add);
                 if(ImGui.SmallButton(_plugin.Shared?"加入待播":"播放"))submit(item.Url);
                 ImGui.EndDisabled();
-                ImGui.SameLine();ImGui.TextUnformatted(string.IsNullOrEmpty(item.Title)?item.Url.Split('?')[0]:item.Title);
+                ImGui.SameLine();VideoTitles.DrawLabel(VideoTitles.HistoryLabel(item.Url,item.Title));
                 ImGui.PopID();
             }
         }

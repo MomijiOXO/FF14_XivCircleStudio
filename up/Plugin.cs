@@ -482,16 +482,38 @@ namespace XivMediaPlayer
             if(_mediaManager!=null)ResetStreamValues(false);
             RestoreBgm();
         }
+        readonly XivCircle.VideoTitles titles=new();
+        internal string DisplayTitle(string url){
+            if(string.IsNullOrEmpty(url))return "";
+            _config.WatchHistory.TryGetValue(url,out var entry);
+            return titles.Display(url,entry?.Title);
+        }
+        private void RefreshQueueLabels(){
+            if(!_isQueueMenuOpen)return;
+            string title=Shared?Circle.Title:_currentMediaTitle;
+            _queueMenuTextureManager?.UpdateQueue(new Queue<string>(_mediaQueue.Select(DisplayTitle)),title);
+        }
+        private void UpdateVideoTitles(){
+            if(_ytDlpManager==null)return;
+            if(!titles.Tick(LastStreamURL,_mediaQueue,_config.PreferredQuality,_config.FollowSystemProxy,
+                _ytDlpManager.GetDisplayTitle,(url,title)=>{
+                    if(!_config.WatchHistory.TryGetValue(url,out var entry)||entry==null||entry.Title==title)return;
+                    entry.Title=title;
+                    MarkConfigDirty();
+                }))return;
+            RefreshQueueLabels();
+            if(_isHistoryMenuOpen)_historyMenuTextureManager?.UpdateHistory(_config.WatchHistory);
+        }
         internal void SyncCircleInfo(string url,string[] queue,long pos,bool changed,bool running){
             if(!_mediaQueue.SequenceEqual(queue)){
                 _mediaQueue=new Queue<string>(queue);
-                if(_isQueueMenuOpen)_queueMenuTextureManager?.UpdateQueue(_mediaQueue, Circle.Title);
+                RefreshQueueLabels();
             }
             if(changed && url.Length>0)_mediaHistory.Push(url);
             if(running && !_bgmWasMutedByUs)MuteBgm();
             if(!running && _bgmWasMutedByUs)RestoreBgm();
             if(url.Length>0 && pos>5000 && (!_config.WatchHistory.TryGetValue(url,out var item) || Math.Abs(item.TimecodeMs-pos)>10000)){
-                _config.WatchHistory[url]=new MediaHistoryEntry{Url=url,Title=Circle.Title,LastPlayed=DateTime.UtcNow,TimecodeMs=pos};
+                _config.WatchHistory[url]=new MediaHistoryEntry{Url=url,Title=titles.Known(url,item?.Title)??"",LastPlayed=DateTime.UtcNow,TimecodeMs=pos};
                 MarkConfigDirty();
             }
         }
@@ -580,7 +602,7 @@ namespace XivMediaPlayer
             var list=_mediaQueue.ToList();
             if(url==null)list.Clear();else list.Remove(url);
             _mediaQueue=new Queue<string>(list);
-            _queueMenuTextureManager?.UpdateQueue(_mediaQueue,_currentMediaTitle??"");
+            RefreshQueueLabels();
             _=PushMediaToServerAsync(false);
         }
         internal void FloatSubmit(string text){
@@ -1731,8 +1753,7 @@ namespace XivMediaPlayer
         {
             if (_isQueueMenuOpen)
             {
-                _queueMenuTextureManager?.UpdateQueue(_mediaQueue,
-                    string.IsNullOrEmpty(_currentMediaTitle) ? Translate("Nothing Playing") : _currentMediaTitle);
+                RefreshQueueLabels();
             }
 
             if (_isHistoryMenuOpen)
@@ -4997,6 +5018,7 @@ namespace XivMediaPlayer
             // Decode frames every tick, even if the video window is closed,
             // so the world-space renderer always has fresh textures.
             _videoWindow.UpdateFrame();
+            UpdateVideoTitles();
 
             _windowSystem.Draw();
 
@@ -5300,8 +5322,7 @@ namespace XivMediaPlayer
                                     if(Shared)Circle.Control("clear");
                                     _mediaQueue.Clear();
                                     _ = PushMediaToServerAsync(false);
-                                    _queueMenuTextureManager?.UpdateQueue(_mediaQueue,
-                    string.IsNullOrEmpty(_currentMediaTitle) ? Translate("Nothing Playing") : _currentMediaTitle);
+                                    RefreshQueueLabels();
                                 } else if (action == "paste") {
                                     Thread thread = new Thread(() =>
                                     {
@@ -5325,8 +5346,7 @@ namespace XivMediaPlayer
                                                     if (_playerObject != null) PlayRouted(_mediaQueue.Dequeue(), CurrentAudioSource);
                                                 }
                                                 else _ = PushMediaToServerAsync(false);
-                                                _queueMenuTextureManager?.UpdateQueue(_mediaQueue,
-                    string.IsNullOrEmpty(_currentMediaTitle) ? Translate("Nothing Playing") : _currentMediaTitle);
+                                                RefreshQueueLabels();
                                             });
                                         }
                                         else
@@ -5344,8 +5364,7 @@ namespace XivMediaPlayer
                                             list.RemoveAt(idx);
                                             _mediaQueue = new Queue<string>(list);
                                             _ = PushMediaToServerAsync(false);
-                                            _queueMenuTextureManager?.UpdateQueue(_mediaQueue,
-                    string.IsNullOrEmpty(_currentMediaTitle) ? Translate("Nothing Playing") : _currentMediaTitle);
+                                            RefreshQueueLabels();
                                         }
                                     }
                                 }
@@ -5456,8 +5475,7 @@ namespace XivMediaPlayer
                                         _isQueueMenuOpen = !_isQueueMenuOpen;
                                         if (_isQueueMenuOpen)
                                         {
-                                            _queueMenuTextureManager?.UpdateQueue(_mediaQueue,
-                    string.IsNullOrEmpty(_currentMediaTitle) ? Translate("Nothing Playing") : _currentMediaTitle);
+                                            RefreshQueueLabels();
                                         }
                                     });
                                 }

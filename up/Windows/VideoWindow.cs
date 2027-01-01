@@ -118,25 +118,30 @@ namespace XivMediaPlayer.Windows {
       }
     }
 
-    private static void DrawSurface(ImDrawListPtr draw, IntPtr handle, Vector2 pos, Vector2 size, Vector2 uv,float sourceAspect){
+    private void DrawSurface(ImDrawListPtr draw, IntPtr handle, Vector2 pos, Vector2 size, Vector2 uv,float sourceAspect){
+      uint Tint(uint color)=>FloatLayout.Tint(color,_plugin.Config.FloatTransparency);
       if(handle!=IntPtr.Zero){
         var texture=System.Runtime.CompilerServices.Unsafe.As<IntPtr,ImTextureID>(ref handle);
         var fit=XivCircle.VideoFit.Scale(size.X/size.Y,sourceAspect);
         if(fit!=Vector2.One){
-          draw.AddRectFilled(pos,pos+size,0xff000000);
-          pos+=size*(Vector2.One-fit)*0.5f;
+          // Keep the bars outside the image so the game remains visible through the video.
+          var pad=size*(Vector2.One-fit)*0.5f;
+          var strip=pad.X>0?new Vector2(pad.X,size.Y):new Vector2(size.X,pad.Y);
+          draw.AddRectFilled(pos,pos+strip,Tint(0xff000000));
+          draw.AddRectFilled(pos+size-strip,pos+size,Tint(0xff000000));
+          pos+=pad;
           size*=fit;
         }
-        draw.AddImage(texture,pos,pos+size,Vector2.Zero,uv);
+        draw.AddImage(texture,pos,pos+size,Vector2.Zero,uv,Tint(0xffffffff));
         return;
       }
       // The idle surface is purely visual, including when the float is click-through.
-      draw.AddRectFilled(pos,pos+size,0x59251b14);
-      draw.AddRect(pos+Vector2.One,pos+size-Vector2.One,0x99ffffff);
+      draw.AddRectFilled(pos,pos+size,Tint(0x59251b14));
+      draw.AddRect(pos+Vector2.One,pos+size-Vector2.One,Tint(0x99ffffff));
       const string caption="等待播放";
       var label=ImGui.CalcTextSize(caption);
       if(size.X>label.X+16 && size.Y>label.Y+8)
-        draw.AddText(pos+(size-label)*0.5f,0xccffffff,caption);
+        draw.AddText(pos+(size-label)*0.5f,Tint(0xccffffff),caption);
     }
 
     public void Draw(System.Collections.Generic.List<Networking.Models.TvPlacement> screens,string context){

@@ -1036,6 +1036,18 @@ namespace MediaPlayerCore.YtDlp
             return null;
         }
 
+        // Background labels must never emit playback errors or change resolved stream headers.
+        public async Task<string?> GetDisplayTitle(string url)
+        {
+            if (!IsAvailable() || !Uri.TryCreate(url,UriKind.Absolute,out var uri) ||
+                uri.Scheme is not ("http" or "https") || uri.UserInfo!="") return null;
+            try {
+                var page=uri.AbsoluteUri;
+                var result=await RunYtDlp(page, $"--no-playlist --skip-download --retries 0 --socket-timeout 5 --print title -- \"{page}\"").ConfigureAwait(false);
+                return result.Trim();
+            } catch(Exception) { return null; }
+        }
+
         /// <summary>
         /// Fetches metadata (title, duration, uploader, thumbnail, etc.) for a URL.
         /// Returns null if fetching fails.

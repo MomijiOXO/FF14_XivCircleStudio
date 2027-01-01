@@ -69,7 +69,18 @@ internal sealed class BiliLookup {
         return http;
     }
     static readonly Lazy<HttpClient> direct=new(()=>Client(false)),system=new(()=>Client(true));
-    internal record Episode(string Collection,string Url,string Title);
+    internal record Episode(string Collection,string Url,string Title){
+        internal string CurrentTitle {get;init;}
+    }
+    internal static string PageTitle(JsonElement info,int page){
+        if(!info.TryGetProperty("title",out var name))return null;
+        var title=name.GetString();
+        if(info.TryGetProperty("pages",out var pages)&&pages.GetArrayLength()>1&&page>0&&page<=pages.GetArrayLength()){
+            string part=pages[page-1].TryGetProperty("part",out var v)?v.GetString():null;
+            return $"{title} · P{page}"+(string.IsNullOrWhiteSpace(part)||part==title?"":" "+part);
+        }
+        return title;
+    }
     static readonly Dictionary<Key,Episode> episodes=new();
     internal static Episode Describe(JsonElement info,int page){
         string Text(JsonElement e,string prop)=>e.TryGetProperty(prop,out var v)&&v.ValueKind==JsonValueKind.String?v.GetString():"";
@@ -114,7 +125,7 @@ internal sealed class BiliLookup {
             var episode=Describe(info,key.Page);
             if(episode!=null)lock(episodes){
                 if(episodes.Count>=64)episodes.Remove(episodes.Keys.First());
-                episodes[key]=episode;
+                episodes[key]=episode with {CurrentTitle=PageTitle(info,key.Page)};
             }
         }catch(InvalidOperationException){} // Optional collection metadata must not break playback.
         return info;
