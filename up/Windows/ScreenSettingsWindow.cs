@@ -32,136 +32,50 @@ namespace XivMediaPlayer.Windows {
     private bool _enabled;
     private QuickSnap _snap;
     private string _snapHint = "";
-    private int _candidate;
-    private long _candidateSince, _nextPick;
-    private Vector3 _candidatePosition;
-    private Vector3? _candidateHit;
-    private Vector2 _candidateMouse;
-    private string _snappedScreen;
-    private float _candidateYaw;
-    private string _candidateScreen;
 
     public override void OnClose() {
-      _snappedScreen=null;
-      _snap=default; _candidate=0; _nextPick=0;
+      _snap=default;
       base.OnClose();
     }
 
-    private unsafe void DrawQuickSnap(string id, bool saving) {
-      _snapHint = "";
-      bool held = _plugin.SnapKeysHeld;
-      if (!held || !_enabled || !Can(8) || _snappedScreen!=id) _snappedScreen=null;
-      if (_snappedScreen!=null) {
-        _snapHint="已吸附，松开组合键后可重新定位。";
-        if (_gameGui.WorldToScreen(_position,out var locked))
-          ImGui.GetForegroundDrawList().AddCircle(locked,10f,0xff80ff80u,24,2f);
-        return;
-      }
-      if (!held || !_enabled || saving || !Can(8) || string.IsNullOrEmpty(id)) {
+    private void DrawQuickSnap(string id, bool saving) {
+      _snapHint="";
+      bool held=_plugin.SnapKeysHeld;
+      if (!held || !_enabled || ReadOnlyScreen || !Can(8) || string.IsNullOrEmpty(id)) {
         _snap=default;
-        _candidate=0;
-        _nextPick=0;
-        if(held) _snapHint = saving ? "请等待屏幕同步完成。" : "请先选择已启用且有移动权限的屏幕。";
+        if(held)_snapHint="请先选择已启用且有移动权限的屏幕。";
         return;
       }
-      var hm = FFXIVClientStructs.FFXIV.Client.Game.HousingManager.Instance();
-      var room = hm == null ? null : hm->IndoorTerritory;
-      if (room == null) {
-        _snapHint="快速吸附仅支持房屋室内。";
-        _snap=default; _candidate=0; _nextPick=0;
+      var draw=ImGui.GetForegroundDrawList();
+      if (_snap.Locked(id)) {
+        _snapHint="已放置，松开组合键后可重新定位。";
+        if (_gameGui.WorldToScreen(_position,out var locked))
+          draw.AddCircle(locked,10f,0xff80ff80u,24,2f);
         return;
       }
-
-      if (_plugin.IsHousingMenuOpen) {
-        _candidate=0; _nextPick=0;
-        var hover=room->HoveredHousingObject;
-        var selected=room->TargetedHousingObject;
-        var obj=hover!=null ? hover : selected;
-        _snapHint=obj==null ? "等待指向或选中家具…" : "已识别布置模式下的家具。";
-        if (_snap.Update(true,id,(nint)hover,(nint)selected)) {
-          Vector3? hit=null;
-          if(hover!=null && !ImGui.GetIO().WantCaptureMouse){
-            var cursor=ImGui.GetMousePos();
-            var view=ImGui.GetMainViewport();
-            hit=_plugin.SnapCursorHit((cursor-view.Pos)/view.Size,
-                _gameGui.ScreenToWorld(cursor,out var world,80f)?world:null);
-          }
-          ApplySnap(obj->Position,obj->Rotation,hit);
-        }
-        return;
-      }
-
       var mouse=ImGui.GetMousePos();
       var viewport=ImGui.GetMainViewport();
       var local=mouse-viewport.Pos;
-      if (ImGui.GetIO().WantCaptureMouse || !(local.X>=0 && local.Y>=0 &&
+      if (saving || ImGui.GetIO().WantCaptureMouse || !(local.X>=0 && local.Y>=0 &&
           local.X<viewport.Size.X && local.Y<viewport.Size.Y)) {
-        _candidate=0; _nextPick=0;
-        _snapHint="将鼠标移出界面并指向室内家具。";
+        _snap=default;
+        _snapHint=saving?"请等待屏幕同步完成。":"将鼠标移出界面并指向场景表面。";
         return;
       }
-      long now=Environment.TickCount64;
-      // Recheck the cursor on the first frame eligible for snapping.
-      bool confirm=_candidate!=0 && QuickSnap.Ready(now,_candidateSince)
-          && !QuickSnap.Ready(_nextPick-50,_candidateSince);
-      bool moved=Vector2.DistanceSquared(mouse,_candidateMouse)>36;
-      if (now>=_nextPick || _candidateScreen!=id || confirm || moved) {
-        _nextPick=now+50;
-        Vector3? hit=_gameGui.ScreenToWorld(mouse,out var point,80f) ? point : null;
-        hit=_plugin.SnapCursorHit(local/viewport.Size,hit);
-        var items=room->FurnitureManager.FurnitureMemory;
-        float best=float.PositiveInfinity;
-        int pick=0;
-        for (int i=0;i<items.Length;i++) {
-          ref var item=ref items[i];
-          if (item.Id==0 || !float.IsFinite(item.Rotation))continue;
-          Vector3 pos=item.Position;
-          if (!float.IsFinite(pos.LengthSquared()))continue;
-          bool inView=_gameGui.WorldToScreen(pos,out var pixel);
-          if (hit is not {} target || !SnapSurface.OnFurniture(pos,item.Rotation,target))continue;
-          float score=QuickSnap.Score(pos,hit,inView?Vector2.Distance(pixel,mouse):float.PositiveInfinity,
-              _plugin.SnapCamera,item.Rotation);
-          if (!(score<best))continue;
-          best=score; pick=i+1;
-          _candidatePosition=pos; _candidateYaw=item.Rotation; _candidateHit=hit;
-        }
-        if (_candidate!=pick || _candidateScreen!=id || moved) {
-          _candidateSince=now;
-          _candidateMouse=mouse;
-        }
-        _candidateScreen=id;
-        _candidate=pick;
-      }
-      if (_candidate==0) {
-        _snapHint="未找到家具，请指向家具正面或切换至布置模式。";
+      var hit=_plugin.SnapCursorHit(local/viewport.Size,
+          _gameGui.ScreenToWorld(mouse,out var point,80f)?point:null);
+      if (SnapSurface.Place(hit,_plugin.SnapCamera) is not {} target) {
+        _snap=default;
+        _snapHint="未找到场景表面，请指向 80 米内的物体。";
         return;
       }
-      bool ready=QuickSnap.Ready(now,_candidateSince);
-      if (_candidateHit is {} surface && _gameGui.WorldToScreen(surface,out var marker)) {
-        var draw=ImGui.GetForegroundDrawList();
-        uint color=ready ? 0xff80ff80u : 0xff40caffu;
-        draw.AddCircle(marker,10f,color,24,2f);
-        draw.AddText(marker+new Vector2(14,-10),color,ready?"已吸附":"吸附目标");
-      }
-      _snapHint=ready ? "已吸附，松开组合键结束。" : "保持指向标记的家具即可吸附。";
-      if (ready && _snap.Update(true,id,_candidate,0)) {
-        _snappedScreen=id;
-        ApplySnap(_candidatePosition,_candidateYaw,_candidateHit);
-      }
-    }
-
-    private static float? SurfaceDistance(Vector3 start,Vector3 direction,float length) {
-      if (FFXIVClientStructs.FFXIV.Common.Component.BGCollision.BGCollisionModule
-          .RaycastMaterialFilter(start,direction,out var hit,length))
-        return hit.Distance;
-      return null;
-    }
-
-    private void ApplySnap(Vector3 position,float radians,Vector3? pointer=null) {
-      _transform.Position=_position=SnapSurface.Place(position,radians,_transform.Scale,
-          _plugin.SnapCamera,pointer,SurfaceDistance,_plugin.SnapVisibleDepth);
-      _rotation=new Vector2(radians*(180f/MathF.PI),0f);
-      _transform.RotationDegrees=new Vector3(0f,_rotation.X,0f);
+      bool ready=_snap.Confirm(id,mouse,target,Environment.TickCount64);
+      uint color=ready?0xff80ff80u:0xff40caffu;
+      draw.AddCircle(mouse,10f,color,24,2f);
+      draw.AddText(mouse+new Vector2(14,-10),color,ready?"已放置":"放置中心");
+      _snapHint=ready?"已放置，松开组合键后可重新定位。":"保持鼠标和镜头稳定即可放置。";
+      if (!ready)return;
+      _transform.Position=_position=target;
       _onSave?.Invoke();
     }
 
@@ -272,7 +186,7 @@ namespace XivMediaPlayer.Windows {
       WindowName = Localize("同看 · 屏幕设置###XivCircleScreenSettingsWindow");
       string locKey = _plugin.LocationKey;
       if (_plugin.Shared && _plugin.Circle.Transferring) {
-          _snap=default; _candidate=0; _nextPick=0;
+          _snap=default;
           ImGui.TextDisabled("正在更新屏幕归属…");
           return;
       }
@@ -578,7 +492,7 @@ namespace XivMediaPlayer.Windows {
 
       ImGui.Spacing();
       ImGui.TextColored(new Vector4(0.7f, 1f, 0.7f, 1f), Localize("Quick Snap:"));
-      ImGui.TextWrapped("室内按住 Ctrl + Shift，鼠标停留至标记变绿，屏幕中心对准指向的家具表面。松开再按可重新定位。");
+      ImGui.TextWrapped("按住 Ctrl + Shift 指向场景表面，停留至标记变绿即可放置屏幕中心。保留当前角度和大小，松开再按可重新定位。");
       if (_snapHint!="") ImGui.TextWrapped(_snapHint);
       ImGui.Spacing();
 

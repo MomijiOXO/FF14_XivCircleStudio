@@ -45,7 +45,7 @@ namespace XivMediaPlayer.Localization
             ["{0} screens in this area share the same playback."] = "此区域的 {0} 块屏幕同步播放同一视频。",
             ["Remove Screen"] = "删除屏幕",
             ["Place at Camera"] = "放在镜头前",
-            ["Quick Snap:"] = "快速吸附",
+            ["Quick Snap:"] = "鼠标放置",
             ["Hold CTRL + SHIFT while hovering over or selecting a furnishing in Edit Mode to instantly snap the selected object to it."] = "在编辑模式下按住 Ctrl + Shift，将鼠标移到家具上或选中家具，即可让屏幕贴合家具。",
             ["Save"] = "保存",
             ["Position"] = "位置",

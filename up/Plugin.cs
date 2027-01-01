@@ -561,13 +561,6 @@ namespace XivMediaPlayer
                 (int)(uv.Y*_depthCapture.DepthHeight));
             return XivCircle.QuickSnap.CursorHit(uv,vp,depth,eye,collision);
         }
-        internal float SnapVisibleDepth(System.Numerics.Vector3 center,System.Numerics.Vector3 right,
-            System.Numerics.Vector3 front,System.Numerics.Vector2 size,float reach)
-        {
-            if (_depthCapture?.ReadDepthEnabled!=true || _prevViewProjMatrix is not {} vp) return -1;
-            return XivCircle.SnapSurface.VisibleDepth(center,right,front,size,reach,vp,
-                _depthCapture.DepthWidth,_depthCapture.DepthHeight,_depthCapture.GetDepthAt);
-        }
         internal bool SnapKeysHeld => _mainWindowHandle!=IntPtr.Zero && GetForegroundWindow()==_mainWindowHandle
             && (GetAsyncKeyState(0x11)&0x8000)!=0 && (GetAsyncKeyState(0x10)&0x8000)!=0;
         private IDisposable _cefBrowserHandle;
@@ -5003,7 +4996,8 @@ namespace XivMediaPlayer
             // Depth/back-buffer captures are only needed when a world screen is drawn or the
             // depth debug window is open. They used to run every frame unconditionally.
             if (_depthCapture != null)
-                _depthCapture.ReadDepthEnabled = _config.DepthOcclusionEnabled;
+                _depthCapture.ReadDepthEnabled = _config.DepthOcclusionEnabled ||
+                    (_screenSettingsWindow?.IsOpen==true && SnapKeysHeld);
             if (_depthPreviewWindow?.IsOpen == true)
                 EnsureFrameCaptures();
 
